@@ -276,7 +276,7 @@ extern int AMBANG_KANAN;
 // --- ADAPTIVE THRESHOLD ---
 // Ambang sensor dinamis: naik seiring kecepatan (noise meningkat di
 // kecepatan tinggi, sensor IR baca liar lebih sering).
-#define ENABLE_ADAPTIVE_THRESHOLD false
+#define ENABLE_ADAPTIVE_THRESHOLD true
 #define ADAPT_SPEED_FACTOR 0.25     // pengaruh kecepatan terhadap ambang
 #define ADAPT_THRESH_MIN 3
 #define ADAPT_THRESH_MAX 18
