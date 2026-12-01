@@ -69,3 +69,16 @@ jobs:
               --build-path "$RUNNER_TEMP/build-$test" \
               "LineFollowerFin/tests/$test"
           done
+
+      - name: Compile unit test sketches
+        run: |
+          set -e
+          for test in TestPID TestSensor TestMapper TestSafety TestTrackClassifier; do
+            echo "=== $test ==="
+            arduino-cli compile \
+              --fqbn arduino:avr:mega \
+              --libraries "$HOME/Arduino/libraries" \
+              --library LineFollowerFin \
+              --build-path "$RUNNER_TEMP/build-$test" \
+              "LineFollowerFin/tests/$test"
+          done
