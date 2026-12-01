@@ -148,19 +148,19 @@ test(classifier_segment_straight_low_error) {
   assertEqual(tc.getCurrentSegmentType(), SEG_STRAIGHT);
 }
 
-test(classifier_segment_curve_left_negative_error) {
+test(classifier_segment_curve_left_positive_error) {
   TrackClassifier tc;
   tc.reset();
-  // Negative error beyond threshold -> curve left (error < -SEG_CURVE_ERROR_THRESHOLD = -5.0)
-  tc.update(5, 15, -5.0, -10, 50, 50, 0, 1000);
+  // Positive error beyond threshold -> curve left (error > SEG_CURVE_ERROR_THRESHOLD = 5.0)
+  tc.update(15, 5, 6.0, 10, 50, 50, 0, 1000);
   assertEqual(tc.getCurrentSegmentType(), SEG_CURVE_LEFT);
 }
 
-test(classifier_segment_curve_right_positive_error) {
+test(classifier_segment_curve_right_negative_error) {
   TrackClassifier tc;
   tc.reset();
-  // Positive error beyond threshold -> curve right (error > SEG_CURVE_ERROR_THRESHOLD = 5.0)
-  tc.update(15, 5, 5.0, 10, 50, 50, 0, 1000);
+  // Negative error beyond threshold -> curve right (error < -SEG_CURVE_ERROR_THRESHOLD = -5.0)
+  tc.update(5, 15, -6.0, -10, 50, 50, 0, 1000);
   assertEqual(tc.getCurrentSegmentType(), SEG_CURVE_RIGHT);
 }
 
@@ -224,7 +224,7 @@ test(classifier_segment_finalized_after_min_length) {
   // Update with straight segment
   tc.update(10, 10, 1.0, 0, 50, 50, 0, 1000);
   // Switch to curve left after SEG_MIN_LENGTH_MS (200ms)
-  tc.update(5, 15, -6.0, -10, 40, 60, 0, 1201); // duration > 200ms
+  tc.update(15, 5, 6.0, 10, 40, 60, 0, 1201); // duration > 200ms
   // Segment should have been finalized, now on curve left
   assertEqual(tc.getCurrentSegmentType(), SEG_CURVE_LEFT);
   assertTrue(tc.getSegmentCount() >= 1);
@@ -246,7 +246,7 @@ test(classifier_finalize_returns_features) {
   tc.update(10, 10, 1.0, 0, 50, 50, 0.1, 1000);
   tc.update(10, 10, 1.0, 0, 50, 50, 0.1, 1100);
   tc.onIntersection(ACT_LEFT);
-  tc.update(5, 15, -6.0, -10, 40, 60, 0.5, 1300);
+  tc.update(15, 5, 6.0, 10, 40, 60, 0.5, 1300);
   tc.onLapComplete(5000, 5000);
   
   TrackFeatures features = tc.finalize();
