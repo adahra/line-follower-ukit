@@ -1,0 +1,159 @@
+{
+  "active_index": 0,
+  "profiles": [
+    {
+      "signature_hash": 769944457,
+      "version": 1,
+      "name": "AutoTrack",
+      "lap_count": 1,
+      "last_updated": 0,
+      "Kp": 7.0,
+      "Ki": 0.05,
+      "Kd": 2.2,
+      "speed_max": 40,
+      "speed_min": 40,
+      "turbo_enabled": 1,
+      "ambang_kiri": 7,
+      "ambang_kanan": 7,
+      "segment_count": 15,
+      "segments": [
+        {
+          "seg_type": 0,
+          "length_ms": 209,
+          "avg_error": 4.636363636363637,
+          "action": 0,
+          "max_lateral_g": 0.0
+        },
+        {
+          "seg_type": 1,
+          "length_ms": 719,
+          "avg_error": -1.1986301369863013,
+          "action": 0,
+          "max_lateral_g": 0.0
+        },
+        {
+          "seg_type": 3,
+          "length_ms": 150,
+          "avg_error": 0.0,
+          "action": 1,
+          "max_lateral_g": 0.0
+        },
+        {
+          "seg_type": 2,
+          "length_ms": 1969,
+          "avg_error": 2.05,
+          "action": 0,
+          "max_lateral_g": 0.0
+        },
+        {
+          "seg_type": 3,
+          "length_ms": 150,
+          "avg_error": 0.0,
+          "action": 2,
+          "max_lateral_g": 0.0
+        },
+        {
+          "seg_type": 1,
+          "length_ms": 2259,
+          "avg_error": -1.2916666666666667,
+          "action": 0,
+          "max_lateral_g": 0.0
+        },
+        {
+          "seg_type": 2,
+          "length_ms": 209,
+          "avg_error": -4.454545454545454,
+          "action": 0,
+          "max_lateral_g": 0.0
+        },
+        {
+          "seg_type": 0,
+          "length_ms": 1489,
+          "avg_error": 2.46,
+          "action": 0,
+          "max_lateral_g": 0.0
+        },
+        {
+          "seg_type": 1,
+          "length_ms": 209,
+          "avg_error": -0.5,
+          "action": 0,
+          "max_lateral_g": 0.0
+        },
+        {
+          "seg_type": 2,
+          "length_ms": 209,
+          "avg_error": -3.1363636363636362,
+          "action": 0,
+          "max_lateral_g": 0.0
+        },
+        {
+          "seg_type": 0,
+          "length_ms": 7239,
+          "avg_error": -0.20344827586206896,
+          "action": 0,
+          "max_lateral_g": 0.0
+        },
+        {
+          "seg_type": 1,
+          "length_ms": 219,
+          "avg_error": 2.5434782608695654,
+          "action": 0,
+          "max_lateral_g": 0.0
+        },
+        {
+          "seg_type": 0,
+          "length_ms": 259,
+          "avg_error": 2.1296296296296298,
+          "action": 0,
+          "max_lateral_g": 0.0
+        },
+        {
+          "seg_type": 1,
+          "length_ms": 539,
+          "avg_error": 4.881818181818182,
+          "action": 0,
+          "max_lateral_g": 0.0
+        },
+        {
+          "seg_type": 0,
+          "length_ms": 3599,
+          "avg_error": -0.1703601108033241,
+          "action": 0,
+          "max_lateral_g": 0.0
+        }
+      ],
+      "best_lap_ms": 57179.99999994805,
+      "avg_lap_ms": 57179,
+      "convergence_laps": 0
+    },
+    {
+      "signature_hash": 1042191998,
+      "version": 1,
+      "name": "AutoTrack",
+      "lap_count": 35,
+      "last_updated": 0,
+      "Kp": 7.0,
+      "Ki": 0.05,
+      "Kd": 2.2,
+      "speed_max": 40,
+      "speed_min": 40,
+      "turbo_enabled": 1,
+      "ambang_kiri": 7,
+      "ambang_kanan": 7,
+      "segment_count": 1,
+      "segments": [
+        {
+          "seg_type": 0,
+          "length_ms": 2999,
+          "avg_error": -0.45348837209302323,
+          "action": 0,
+          "max_lateral_g": 0.0
+        }
+      ],
+      "best_lap_ms": 3000.000000000469,
+      "avg_lap_ms": 3147,
+      "convergence_laps": 0
+    }
+  ]
+}

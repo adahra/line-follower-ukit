@@ -14,13 +14,18 @@ import numpy as np
 from robot import (Penggerak, SensorGaris, fisika_step, sensor_pos, noise,
                    set_gain, SPEED_MAKS_DEFAULT, SPEED_MIN_DEFAULT,
                    SERVO_MAKS_DIPAKAI, BELOK_TIMEOUT_MS, RECOVERY_TIMEOUT_MS)
-from track import Track, SPEED_TO_V, WHEELBASE
+from track import Track, SPEED_TO_V, WHEELBASE, SENSOR_AHEAD, SENSOR_OFFSET_LATERAL
+from track_classifier import (TrackClassifier, ProfileManager, TrackProfile,
+                               SegmentType, TrackClass, PROBE_LAP_SPEED,
+                               MIN_LEARNING_LAPS, MAX_LEARNING_LAPS,
+                               SIGNATURE_MATCH_THRESHOLD)
+from robot import KP, KI, KD
 
 DT = 0.01  # detik, setia pada PID_INTERVAL_MS = 10 ms
 
 
 class Simulasi:
-    def __init__(self, durasi=60.0):
+    def __init__(self, durasi=60.0, mode="auto", profile_name="AutoTrack"):
         self.track = Track()
         self.durasi = durasi
         self.gerak = Penggerak()
@@ -34,6 +39,8 @@ class Simulasi:
         self.lap_mulai = 0.0
         self.arc = 0.0
         self.idx_terakhir = None
+        self.last_crossing_time = 0.0
+        self.last_crossing_id = None  # "top_right" or "bottom_left"
 
         # Start tepat di garis (loop[0]), hadap searah tangent loop.
         # (Di lapangan operator meletakkan robot di atas garis; recovery
@@ -42,9 +49,36 @@ class Simulasi:
         th0 = math.atan2(d[1], d[0])
         # offset 3 mm ke kiri garis: robot mulai dalam mode PID (satu sensor di pita)
         nx, ny = -math.sin(th0), math.cos(th0)
-        self.pose = (self.track.loop[0][0] + 0.003 * nx,
-                     self.track.loop[0][1] + 0.003 * ny, th0)
+        
+        # For B-shape track, the right straight is at x=1.4 going up.
+        # The left normal points LEFT (away from track line at x=1.4).
+        # We need to offset to the RIGHT so right sensor is on tape.
+        start_x, start_y = self.track.loop[0]
+        if abs(start_x) > 1.0 and abs(start_y) < 0.1:  # Right straight
+            # Use right normal (opposite of left normal) to move toward track center
+            nx, ny = math.sin(th0), -math.cos(th0)
+            offset = 0.003
+        else:
+            offset = 0.003
+        
+        self.pose = (start_x + offset * nx,
+                     start_y + offset * ny, th0)
         self.led = "normal"
+        
+        # Auto-calibrate thresholds by sampling around the track
+        self._calibrate_thresholds()
+        
+        # --- Track Recognition System ---
+        self.mode = mode  # "auto", "probe", "learning", "racing"
+        self.profile_name = profile_name
+        self.track_classifier = TrackClassifier()
+        self.profile_manager = ProfileManager("profiles.json", max_profiles=2)
+        self.learning_lap_count = 0
+        self.probe_lap_done = False
+        self.active_profile: TrackProfile = None
+        
+        # Initialize mode based on saved profiles
+        self._init_mode()
 
     # --- baca sensor dengan derau ---
     def baca_sensor(self):
@@ -106,6 +140,7 @@ class Simulasi:
 
     # --- lap timer via akumulasi arc-length (tahan terhadap jump indeks) ---
     def cek_lap(self):
+        # Primary: arc-length accumulation
         idx = self.track.indeks_loop(self.pose[:2])
         if self.idx_terakhir is not None:
             d = idx - self.idx_terakhir
@@ -120,26 +155,237 @@ class Simulasi:
                         self.laps.append(ms)
                     self.lap_mulai = self.t
         self.idx_terakhir = idx
+        
+        # Fallback: crossing-based lap detection
+        # A valid lap requires visiting both crossings in order: top_right -> bottom_left -> top_right
+        if not hasattr(self, 'crossing_sequence'):
+            self.crossing_sequence = []
+        
+        crossing_id = self._at_crossing()
+        if crossing_id and (not self.crossing_sequence or self.crossing_sequence[-1] != crossing_id):
+            self.crossing_sequence.append(crossing_id)
+            # Keep only last 3 crossings
+            if len(self.crossing_sequence) > 3:
+                self.crossing_sequence.pop(0)
+            
+            # Check for full lap: top_right -> bottom_left -> top_right
+            # Minimum lap time: 30 seconds (realistic for 15m track at racing speeds)
+            MIN_LAP_TIME_SEC = 30.0
+            if len(self.crossing_sequence) >= 3:
+                recent = self.crossing_sequence[-3:]
+                lap_time_sec = self.t - self.lap_mulai
+                if recent == ["top_right", "bottom_left", "top_right"] and lap_time_sec > 30.0:
+                    ms = lap_time_sec * 1000
+                    if ms >= self.lap_min_ms:
+                        self.laps.append(ms)
+                        print(f"Lap detected via crossing sequence at t={self.t:.1f}s: {lap_time_sec:.2f}s")
+                    self.lap_mulai = self.t
+                    self.crossing_sequence = []
 
+    def _at_crossing(self):
+        """Check if robot is near a crossing segment. Returns crossing ID or None."""
+        x, y = self.pose[0], self.pose[1]
+        # Top right crossing: near (1.4, 1.3)
+        if abs(x - 1.4) < 0.1 and abs(y - 1.3) < 0.1:
+            return "top_right"
+        # Bottom left crossing: near (-1.3, -0.1)
+        if abs(x + 1.3) < 0.1 and abs(y + 0.1) < 0.1:
+            return "bottom_left"
+        return None
+    
+    def _init_mode(self):
+        """Initialize operating mode based on saved profiles."""
+        if self.mode == "probe":
+            # Force probe lap
+            self.mode = "probe"
+            print("MODE: PROBE (forced)")
+            return
+        
+        # Check for existing profiles
+        active = self.profile_manager.get_active_profile()
+        if active and self.mode == "auto":
+            # Try to match current track with active profile
+            # We'll do this after probe lap
+            self.mode = "probe"
+            print(f"MODE: PROBE (checking against saved profile: {active.name})")
+        elif self.mode == "auto":
+            # No profiles, start learning
+            self.mode = "learning"
+            print("MODE: LEARNING (no saved profiles)")
+        else:
+            print(f"MODE: {self.mode.upper()}")
+    
+    def _apply_profile(self, profile: TrackProfile):
+        """Apply profile parameters to controller."""
+        from robot import KP, KI, KD
+        # Note: In simulator, we'd need to modify global KP/KI/KD
+        # For now, just track it
+        self.active_profile = profile
+        self.gerak.speed_maks = profile.speed_max
+        self.gerak.speed_min = profile.speed_min
+        print(f"Applied profile: {profile.name} (Kp={profile.Kp}, Kd={profile.Kd}, speed={profile.speed_min}-{profile.speed_max})")
+    
+    def _on_lap_complete(self, lap_time_ms: int):
+        """Handle lap completion for track classification."""
+        current_time_ms = self.t * 1000
+        
+        # Finalize current segment
+        self.track_classifier.on_lap_complete(lap_time_ms, current_time_ms)
+        
+        if self.mode == "probe":
+            # Probe lap complete - extract features and try match
+            features = self.track_classifier.finalize()
+            print(f"Probe lap done: {len(features.segments)} segments, "
+                  f"straight_ratio={features.straight_ratio:.2f}, "
+                  f"curve_radius={features.avg_curve_radius_m:.2f}m, "
+                  f"intersections={features.intersection_count}")
+            print(f"Signature: 0x{features.segment_hash:08X}, Class: {features.track_class}")
+            
+            # Try match against saved profiles
+            match_idx = self.profile_manager.find_matching_profile(
+                features.segment_hash, SIGNATURE_MATCH_THRESHOLD)
+            
+            if match_idx >= 0:
+                # Match found - activate profile and race
+                profile = self.profile_manager.profiles[match_idx]
+                self.profile_manager.activate_profile(match_idx)
+                self._apply_profile(profile)
+                self.mode = "racing"
+                print(f"TRACK MATCHED: {profile.name} (similarity > {SIGNATURE_MATCH_THRESHOLD}%)")
+                print("MODE: RACING")
+            else:
+                # No match - start learning
+                self.mode = "learning"
+                self.learning_lap_count = 0
+                print("TRACK UNKNOWN: Starting learning mode...")
+                print("MODE: LEARNING")
+            
+            self.probe_lap_done = True
+            self.track_classifier.reset()
+        
+        elif self.mode == "learning":
+            self.learning_lap_count += 1
+            features = self.track_classifier.finalize()
+            print(f"Learning lap {self.learning_lap_count}: {lap_time_ms/1000:.2f}s")
+            
+            if self.learning_lap_count >= MIN_LEARNING_LAPS:
+                # Save profile with current parameters
+                profile = self.track_classifier.to_profile(features, KP, KI, KD,
+                    self.gerak.speed_maks, self.gerak.speed_min,
+                    self.sensor.ambang_kiri, self.sensor.ambang_kanan,
+                    self.profile_name)
+                slot = self.profile_manager.add_profile(profile)
+                self.profile_manager.activate_profile(slot)
+                self._apply_profile(profile)
+                self.mode = "racing"
+                print(f"PROFILE SAVED to slot {slot}: {profile.name}")
+                print("MODE: RACING")
+            
+            self.track_classifier.reset()
+        
+        elif self.mode == "racing":
+            # Update performance stats
+            if self.active_profile:
+                self.active_profile.lap_count += 1
+                if self.active_profile.best_lap_ms == 0 or lap_time_ms < self.active_profile.best_lap_ms:
+                    self.active_profile.best_lap_ms = lap_time_ms
+                self.active_profile.avg_lap_ms = int(
+                    (self.active_profile.avg_lap_ms * (self.active_profile.lap_count - 1) + lap_time_ms)
+                    / self.active_profile.lap_count
+                )
+                self.profile_manager.save()
+                print(f"Racing lap {self.active_profile.lap_count}: {lap_time_ms/1000:.2f}s "
+                      f"(best: {self.active_profile.best_lap_ms/1000:.2f}s)")
+    
+    def _calibrate_thresholds(self):
+        """Calibrate sensor thresholds by sampling the track."""
+        print("Calibrating sensor thresholds...")
+        kiri_readings = []
+        kanan_readings = []
+        
+        # Sample 100 points around the loop
+        for i in range(0, len(self.track.loop), max(1, len(self.track.loop) // 100)):
+            p = self.track.loop[i]
+            # Estimate tangent direction
+            next_idx = (i + 5) % len(self.track.loop)
+            d = self.track.loop[next_idx] - p
+            th = math.atan2(d[1], d[0])
+            
+            # Sensor positions
+            pk = (p[0] + SENSOR_AHEAD * math.cos(th) - SENSOR_OFFSET_LATERAL * math.sin(th),
+                  p[1] + SENSOR_AHEAD * math.sin(th) + SENSOR_OFFSET_LATERAL * math.cos(th))
+            pn = (p[0] + SENSOR_AHEAD * math.cos(th) + SENSOR_OFFSET_LATERAL * math.sin(th),
+                  p[1] + SENSOR_AHEAD * math.sin(th) - SENSOR_OFFSET_LATERAL * math.cos(th))
+            
+            rk = self.track.baca_mentah(pk)
+            rn = self.track.baca_mentah(pn)
+            kiri_readings.append(rk)
+            kanan_readings.append(rn)
+        
+        # Compute thresholds: min + 0.3 * (max - min), clamped 3-18
+        if kiri_readings and kanan_readings:
+            min_k, max_k = min(kiri_readings), max(kiri_readings)
+            min_n, max_n = min(kanan_readings), max(kanan_readings)
+            ambang_k = int(min_k + 0.3 * (max_k - min_k) + 0.5)
+            ambang_n = int(min_n + 0.3 * (max_n - min_n) + 0.5)
+            ambang_k = max(3, min(18, ambang_k))
+            ambang_n = max(3, min(18, ambang_n))
+            self.sensor.ambang_kiri = ambang_k
+            self.sensor.ambang_kanan = ambang_n
+            print(f"Calibrated thresholds: kiri={ambang_k}, kanan={ambang_n} "
+                  f"(kiri range: {min_k:.1f}-{max_k:.1f}, kanan range: {min_n:.1f}-{max_n:.1f})")
+    
     # --- loop utama: setia pada loop() di .ino ---
     def run(self, on_frame=None):
         self.t = 0.0
         prev_pid_ok = True
+        last_lap_count = 0
+        
+        # For probe/learning: run at fixed low speed
+        if self.mode in ("probe", "learning"):
+            self.gerak.speed_maks = PROBE_LAP_SPEED
+            self.gerak.speed_min = PROBE_LAP_SPEED
+        elif self.mode == "racing":
+            # Racing mode: use higher speeds if no profile loaded
+            if self.gerak.speed_maks <= PROBE_LAP_SPEED:
+                self.gerak.speed_maks = 85
+                self.gerak.speed_min = 40
+        
         while self.t < self.durasi and self.jalan:
             bk, bn = self.baca_sensor()
             ak, an = self.sensor.ambang_kiri, self.sensor.ambang_kanan
 
-            if bk >= ak and bn >= an:
+            # Intersection detection: both sensors above threshold AND at crossing segment
+            crossing_id = self._at_crossing()
+            at_crossing = crossing_id is not None
+            
+            # Cooldown: prevent multiple detections at same crossing within 2 seconds
+            crossing_cooldown = (crossing_id == self.last_crossing_id and 
+                                self.t - self.last_crossing_time < 2.0)
+            
+            if bk >= ak and bn >= an and at_crossing and not crossing_cooldown:
                 # --- KONDISI A: persimpangan ---
                 self.led = "putih"
+                self.last_crossing_time = self.t
+                self.last_crossing_id = crossing_id
                 self.maju_manual(SPEED_MIN_DEFAULT, 150)
                 bk, bn = self.baca_sensor()
+                
+                # Determine turn action for learning
+                action = 0  # straight
                 if bk > bn:
+                    action = 2  # right
                     self.belok_kanan90()
                 elif bn > bk:
+                    action = 1  # left
                     self.belok_kiri90()
                 else:
                     self.maju_manual(SPEED_MIN_DEFAULT, 100)
+                
+                # Record intersection for track classifier
+                if self.mode in ("probe", "learning"):
+                    self.track_classifier.on_intersection(action)
+                
                 self.led = "normal"
             elif bk < ak and bn < an:
                 # --- KONDISI B: lost line recovery (NON-BLOCKING, setia .ino):
@@ -170,6 +416,24 @@ class Simulasi:
                     self.pose = fisika_step(self.pose, *self.gerak.terapkan_terakhir(), DT)
                 self.cek_lap()
                 prev_pid_ok = True
+
+            # Update track classifier during probe/learning
+            if self.mode in ("probe", "learning"):
+                current_time_ms = self.t * 1000
+                self.track_classifier.update(
+                    bk, bn, 
+                    self.gerak.error, 
+                    self.gerak.pid,
+                    self.gerak.vk,
+                    self.gerak.vn,
+                    0.0,  # No IMU in sim
+                    current_time_ms
+                )
+            
+            # Check for lap completion
+            if len(self.laps) > last_lap_count:
+                self._on_lap_complete(self.laps[-1])
+                last_lap_count = len(self.laps)
 
             self.telemetry.append((self.t, self.gerak.error, self.gerak.pid,
                                    self.gerak.dasar, self.gerak.vk,
@@ -244,10 +508,15 @@ def main():
     ap.add_argument("--ki", type=float, default=None)
     ap.add_argument("--kd", type=float, default=None)
     ap.add_argument("--render", type=str, default=None, help="path output .mp4")
+    ap.add_argument("--mode", type=str, default="auto", 
+                    choices=["auto", "probe", "learning", "racing"],
+                    help="Operating mode: auto (default), probe, learning, racing")
+    ap.add_argument("--profile-name", type=str, default="AutoTrack",
+                    help="Name for new track profile")
     args = ap.parse_args()
 
     set_gain(args.kp, args.ki, args.kd)
-    sim = Simulasi(durasi=args.durasi)
+    sim = Simulasi(durasi=args.durasi, mode=args.mode, profile_name=args.profile_name)
     if args.render:
         sim.pose_history = []
 

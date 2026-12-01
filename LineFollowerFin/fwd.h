@@ -17,5 +17,7 @@ class BluetoothCtrl;
 class RcCtrl;
 class FuzzyPID;      // Optional: uncomment when using Fuzzy PID
 class PathPlanner;  // Optional: uncomment when using PathPlanner
+class TrackClassifier;
+class ProfileManager;
 
 #endif

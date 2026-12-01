@@ -1,0 +1,1929 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>uKit Line Follower Simulator</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Segoe UI', system-ui, sans-serif; background: #1a1a2e; color: #eaeaea; min-height: 100vh; display: flex; flex-direction: column; }
+header { background: #16213e; padding: 1rem 2rem; border-bottom: 2px solid #0f3460; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; }
+header h1 { font-size: 1.5rem; font-weight: 600; color: #00d9ff; text-shadow: 0 0 10px rgba(0,217,255,0.5); }
+header .version { color: #888; font-size: 0.85rem; }
+main { flex: 1; display: grid; grid-template-columns: 1fr 340px; gap: 1rem; padding: 1rem; }
+@media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+
+/* Canvas Area */
+.canvas-container { position: relative; background: #0f0f1a; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.5); }
+#canvas { display: block; cursor: crosshair; }
+.canvas-overlay { position: absolute; top: 10px; left: 10px; display: flex; gap: 0.5rem; flex-wrap: wrap; z-index: 10; }
+.overlay-btn { background: rgba(22,33,62,0.9); border: 1px solid #0f3460; color: #00d9ff; padding: 0.5rem 1rem; border-radius: 4px; cursor: pointer; font-size: 0.8rem; transition: all 0.2s; }
+.overlay-btn:hover { background: #0f3460; box-shadow: 0 0 10px rgba(0,217,255,0.3); }
+.overlay-btn.active { background: #00d9ff; color: #1a1a2e; }
+.overlay-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Info Panel */
+.info-panel { position: absolute; bottom: 10px; right: 10px; background: rgba(22,33,62,0.9); border: 1px solid #0f3460; border-radius: 8px; padding: 1rem; min-width: 200px; font-size: 0.8rem; z-index: 10; }
+.info-row { display: flex; justify-content: space-between; margin: 0.3rem 0; }
+.info-label { color: #888; }
+.info-value { color: #00d9ff; font-family: monospace; font-weight: 600; }
+
+/* Track Presets */
+.track-presets { position: absolute; top: 10px; right: 10px; display: flex; gap: 0.3rem; flex-wrap: wrap; z-index: 10; }
+.preset-btn { background: rgba(22,33,62,0.9); border: 1px solid #0f3460; color: #aaa; padding: 0.4rem 0.8rem; border-radius: 4px; cursor: pointer; font-size: 0.75rem; transition: all 0.2s; }
+.preset-btn:hover { border-color: #00d9ff; color: #00d9ff; }
+.preset-btn.active { background: #00d9ff; color: #1a1a2e; border-color: #00d9ff; }
+
+/* Right Sidebar */
+.sidebar { display: flex; flex-direction: column; gap: 1rem; }
+.panel { background: #16213e; border: 1px solid #0f3460; border-radius: 8px; padding: 1rem; }
+.panel h2 { font-size: 0.9rem; font-weight: 600; color: #00d9ff; margin-bottom: 1rem; display: flex; align-items: center; gap: 0.5rem; }
+.panel h2::before { content: ''; width: 8px; height: 8px; background: #00d9ff; border-radius: 2px; }
+
+/* Controls */
+.control-group { margin-bottom: 1rem; }
+.control-group label { display: block; font-size: 0.75rem; color: #888; margin-bottom: 0.3rem; display: flex; justify-content: space-between; }
+.control-group input[type="range"] { width: 100%; accent-color: #00d9ff; }
+.control-row { display: flex; gap: 0.5rem; }
+.control-row .control-group { flex: 1; }
+
+/* Mode Selector */
+.mode-selector { display: flex; gap: 0.3rem; flex-wrap: wrap; }
+.mode-btn { flex: 1; min-width: 60px; background: rgba(15,15,26,0.8); border: 1px solid #0f3460; color: #888; padding: 0.5rem; border-radius: 4px; cursor: pointer; font-size: 0.75rem; transition: all 0.2s; text-align: center; }
+.mode-btn:hover { border-color: #00d9ff; color: #00d9ff; }
+.mode-btn.active { background: #00d9ff; color: #1a1a2e; border-color: #00d9ff; }
+.mode-btn[data-mode="probe"].active { background: #ff8c00; border-color: #ff8c00; }
+.mode-btn[data-mode="learning"].active { background: #ffcc00; border-color: #ffcc00; color: #1a1a2e; }
+.mode-btn[data-mode="racing"].active { background: #00cc44; border-color: #00cc44; }
+
+/* Telemetry Grid */
+.telemetry-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.telemetry-item { background: rgba(15,15,26,0.6); border-radius: 4px; padding: 0.5rem; }
+.telemetry-item .label { font-size: 0.7rem; color: #888; }
+.telemetry-item .value { font-size: 1rem; color: #00d9ff; font-family: monospace; font-weight: 600; }
+
+/* Profile List */
+.profile-list { max-height: 200px; overflow-y: auto; }
+.profile-item { background: rgba(15,15,26,0.6); border: 1px solid #0f3460; border-radius: 4px; padding: 0.5rem; margin-bottom: 0.3rem; cursor: pointer; transition: all 0.2s; }
+.profile-item:hover { border-color: #00d9ff; }
+.profile-item.active { border-color: #00d9ff; background: rgba(0,217,255,0.1); }
+.profile-item .name { font-weight: 600; color: #00d9ff; font-size: 0.8rem; }
+.profile-item .meta { font-size: 0.7rem; color: #888; margin-top: 0.2rem; }
+
+/* Status Indicators */
+.status-indicators { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.5rem; }
+.status-badge { background: rgba(15,15,26,0.8); border: 1px solid #0f3460; border-radius: 3px; padding: 0.2rem 0.5rem; font-size: 0.65rem; color: #888; }
+.status-badge.active { border-color: #00d9ff; color: #00d9ff; }
+.status-badge.probe { border-color: #ff8c00; color: #ff8c00; }
+.status-badge.learning { border-color: #ffcc00; color: #ffcc00; }
+.status-badge.racing { border-color: #00cc44; color: #00cc44; }
+
+/* Drawing Mode Indicator */
+.drawing-indicator { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(255,140,0,0.9); color: #1a1a2e; padding: 1rem 2rem; border-radius: 8px; font-weight: 600; z-index: 100; pointer-events: none; animation: pulse 1s infinite; }
+@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.7; } }
+.hidden { display: none !important; }
+
+/* Keyboard Hint */
+.keyboard-hint { position: absolute; bottom: 10px; left: 10px; background: rgba(22,33,62,0.9); border: 1px solid #0f3460; border-radius: 8px; padding: 0.5rem; font-size: 0.7rem; color: #888; z-index: 10; }
+.keyboard-hint kbd { background: #0f0f1a; border: 1px solid #0f3460; padding: 0.1rem 0.3rem; border-radius: 3px; color: #00d9ff; font-family: monospace; }
+
+/* Lap Times */
+.lap-times { max-height: 150px; overflow-y: auto; }
+.lap-time { display: flex; justify-content: space-between; padding: 0.3rem 0.5rem; background: rgba(15,15,26,0.6); border-radius: 3px; margin-bottom: 0.2rem; font-size: 0.75rem; }
+.lap-time.best { border-left: 3px solid #00cc44; }
+.lap-time .num { color: #888; }
+.lap-time .time { color: #00d9ff; font-family: monospace; }
+
+/* Sensor Visualization */
+.sensor-viz { display: flex; gap: 2px; justify-content: center; margin: 0.5rem 0; }
+.sensor-bar { width: 20px; height: 60px; background: #0f0f1a; border: 1px solid #0f3460; border-radius: 3px; position: relative; overflow: hidden; }
+.sensor-bar .fill { position: absolute; bottom: 0; width: 100%; background: linear-gradient(to top, #00d9ff, #0066cc); transition: height 0.05s; }
+.sensor-bar.active .fill { background: linear-gradient(to top, #ff8c00, #ffcc00); }
+.sensor-bar .label { position: absolute; bottom: -18px; left: 50%; transform: translateX(-50%); font-size: 0.55rem; color: #666; }
+
+/* Tooltip */
+.tooltip { position: fixed; background: #16213e; border: 1px solid #0f3460; border-radius: 4px; padding: 0.5rem; font-size: 0.7rem; color: #aaa; pointer-events: none; z-index: 1000; display: none; max-width: 200px; }
+</style>
+</head>
+<body>
+<header>
+<h1>uKit Line Follower Simulator</h1>
+<div class="version">Phase 2 — Track Recognition & PID Tuning</div>
+</header>
+
+<main>
+<div class="canvas-container">
+<canvas id="canvas" width="800" height="500"></canvas>
+
+<div class="canvas-overlay">
+<button class="overlay-btn" id="btnStart" onclick="toggleRun()">▶ Start</button>
+<button class="overlay-btn" id="btnStep" onclick="stepSimulation()">⏭ Step</button>
+<button class="overlay-btn" id="btnReset" onclick="resetSimulation()">⟲ Reset</button>
+<button class="overlay-btn" id="btnPosition" onclick="togglePositionMode()">📍 Position</button>
+<button class="overlay-btn" id="btnDraw" onclick="toggleDrawMode()">✏ Draw</button>
+<button class="overlay-btn" id="btnClear" onclick="clearTrack()">🗑 Clear</button>
+<button class="overlay-btn" id="btnFullscreen" onclick="toggleFullscreen()">⛶ Full</button>
+</div>
+
+<div class="track-presets" id="trackPresets"></div>
+
+<div class="info-panel" id="infoPanel">
+<div class="info-row"><span class="info-label">Mode</span><span class="info-value" id="modeDisplay">NORMAL</span></div>
+<div class="info-row"><span class="info-label">Speed</span><span class="info-value" id="speedDisplay">0</span></div>
+<div class="info-row"><span class="info-label">Error</span><span class="info-value" id="errorDisplay">0.00</span></div>
+<div class="info-row"><span class="info-label">Steering</span><span class="info-value" id="steeringDisplay">0.00</span></div>
+<div class="info-row"><span class="info-label">Lap Time</span><span class="info-value" id="lapTimeDisplay">0.00s</span></div>
+<div class="info-row"><span class="info-label">Best Lap</span><span class="info-value" id="bestLapDisplay">--</span></div>
+<div class="info-row"><span class="info-label">Track Contact</span><span class="info-value" id="contactDisplay">0%</span></div>
+</div>
+
+<div class="keyboard-hint">
+<kbd>Space</kbd> Run/Pause • <kbd>N</kbd> Step • <kbd>R</kbd> Reset • <kbd>D</kbd> Draw • <kbd>F</kbd> Fullscreen • <kbd>P</kbd> Position
+</div>
+
+<div class="drawing-indicator hidden" id="drawingIndicator">DRAWING MODE — Click & drag to draw track</div>
+<div class="position-indicator hidden" id="positionIndicator">POSITION MODE — Click on track to place robot</div>
+</div>
+
+<aside class="sidebar">
+<!-- Robot Geometry -->
+<div class="panel">
+<h2>🤖 Robot Geometry</h2>
+<div class="control-group">
+<label>Speed <span id="speedVal">78</span> u/s</label>
+<input type="range" id="speedSlider" min="20" max="150" value="78" oninput="updateSpeed(this.value)">
+</div>
+<div class="control-row">
+<div class="control-group">
+<label>Sensors <span id="sensorCountVal">2</span></label>
+<input type="range" id="sensorCountSlider" min="2" max="9" value="2" step="1" oninput="updateSensorCount(this.value)">
+</div>
+<div class="control-group">
+<label>Spacing <span id="sensorSpacingVal">24</span> px</label>
+<input type="range" id="sensorSpacingSlider" min="8" max="50" value="24" oninput="updateSensorSpacing(this.value)">
+</div>
+</div>
+<div class="control-row">
+<div class="control-group">
+<label>Robot Angle <span id="robotAngleVal">0</span>°</label>
+<input type="range" id="robotAngleSlider" min="0" max="359" value="0" step="1" oninput="updateRobotAngle(this.value)">
+</div>
+<div class="control-group">
+<button class="overlay-btn" onclick="rotateRobot(90)">↻ Rotate 90°</button>
+<button class="overlay-btn" onclick="rotateRobot(-90)">↺ Rotate -90°</button>
+</div>
+</div>
+</div>
+</div>
+
+<!-- PID Calibration -->
+<div class="panel">
+<h2>⚙️ PID Calibration</h2>
+<div class="control-group">
+<label>Proportional / P <span id="kpVal">0.820</span></label>
+<input type="range" id="kpSlider" min="0" max="5" step="0.005" value="0.82" oninput="updateKp(this.value)">
+</div>
+<div class="control-group">
+<label>Integral / I <span id="kiVal">0.025</span></label>
+<input type="range" id="kiSlider" min="0" max="0.5" step="0.001" value="0.025" oninput="updateKi(this.value)">
+</div>
+<div class="control-group">
+<label>Derivative / D <span id="kdVal">0.120</span></label>
+<input type="range" id="kdSlider" min="0" max="2" step="0.005" value="0.12" oninput="updateKd(this.value)">
+</div>
+<div class="control-group">
+<label>Base Speed <span id="baseSpeedVal">78</span></label>
+<input type="range" id="baseSpeedSlider" min="20" max="150" value="78" oninput="updateBaseSpeed(this.value)">
+</div>
+</div>
+
+<!-- Mode Selector -->
+<div class="panel">
+<h2>🎯 Operating Mode</h2>
+<div class="mode-selector">
+<button class="mode-btn" data-mode="normal" onclick="setMode('normal')">NORMAL</button>
+<button class="mode-btn" data-mode="probe" onclick="setMode('probe')">PROBE</button>
+<button class="mode-btn" data-mode="learning" onclick="setMode('learning')">LEARN</button>
+<button class="mode-btn" data-mode="racing" onclick="setMode('racing')">RACE</button>
+</div>
+<div class="status-indicators" id="statusIndicators"></div>
+</div>
+
+<!-- Telemetry -->
+<div class="panel">
+<h2>📊 Telemetry</h2>
+<div class="telemetry-grid" id="telemetryGrid"></div>
+</div>
+
+<!-- Sensor Visualization -->
+<div class="panel">
+<h2>📡 Sensor Bar</h2>
+<div class="sensor-viz" id="sensorViz"></div>
+</div>
+
+<!-- Profiles -->
+<div class="panel">
+<h2>💾 Track Profiles</h2>
+<div class="profile-list" id="profileList"></div>
+<div style="margin-top: 0.5rem; display: flex; gap: 0.3rem;">
+<button class="overlay-btn" style="flex:1;" onclick="saveCurrentProfile()">Save Profile</button>
+<button class="overlay-btn" style="flex:1;" onclick="loadSelectedProfile()">Load</button>
+<button class="overlay-btn" style="flex:1;" onclick="deleteSelectedProfile()">Delete</button>
+</div>
+</div>
+
+<!-- Lap Times -->
+<div class="panel">
+<h2>⏱ Lap Times</h2>
+<div class="lap-times" id="lapTimes"></div>
+</div>
+</aside>
+</main>
+
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+// ============================================================================
+// uKit LINE FOLLOWER SIMULATOR — JavaScript Port of C++ Logic
+// ============================================================================
+
+// --- Configuration (matching config.h) ---
+const CONFIG = {
+    // PID
+    KP: 0.82, KI: 0.025, KD: 0.12,
+    PID_INTERVAL_MS: 10,
+    BATAS_INTEGRAL: 50,
+    
+    // Speed
+    SPEED_MAKS_DEFAULT: 85, SPEED_MIN_DEFAULT: 40,
+    KECEPATAN_TURBO: 20, LURUS_THRESHOLD: 2.0,
+    LURUS_TIME_REQUIRED: 500, TURBO_RAMP_SPEED: 1,
+    FAKTOR_REM_ADAPTIF: 0.5,
+    SERVO_MIN_EFEKTIF: 25, SERVO_MAKS_DIPAKAI: 150,
+    SLEW_MAKS_PER_LOOP: 12,
+    
+    // Intersection
+    BELOK_TIMEOUT_MS: 1500, RECOVERY_TIMEOUT_MS: 2000,
+    RACE_PREDICTION_MARGIN: 2, RACE_PREDICTION_HOLD_MS: 1200,
+    
+    // Sensor
+    ALPHA_SENSOR: 0.65,
+    AMBANG_DEFAULT: 8,
+    
+    // Geometry
+    SENSOR_OFFSET_LATERAL: 0.013, // meters (1.3 cm)
+    SENSOR_AHEAD: 0.12, // meters (12 cm)
+    WHEELBASE: 0.16, // meters (16 cm)
+    SPEED_TO_V: 0.004, // servo unit -> m/s
+    
+    // Track
+    TAPE_HALF: 0.0095, SENSOR_RAMP: 0.015,
+    SENSOR_FLOOR: 1.0, LINE_NOISE_STD: 0.3,
+    
+    // Learning
+    PROBE_LAP_SPEED: 40,
+    MIN_LEARNING_LAPS: 2, MAX_LEARNING_LAPS: 3,
+    SIGNATURE_MATCH_THRESHOLD: 80,
+    
+    // Segment Detection
+    SEG_STRAIGHT_ERROR_THRESHOLD: 2.0,
+    SEG_CURVE_ERROR_THRESHOLD: 5.0,
+    SEG_MIN_LENGTH_MS: 200,
+};
+
+// --- Enums ---
+const SegmentType = { STRAIGHT: 0, CURVE_LEFT: 1, CURVE_RIGHT: 2, INTERSECTION: 3 };
+const TrackClass = { UNKNOWN: 0, TIGHT_TECHNICAL: 1, FLOWING_SWEEPERS: 2, DRAG_STRIP: 3, MIXED_COMPLEX: 4 };
+const ModeOperasi = { NORMAL: 0, LEARNING: 1, RACING: 2, RC: 3, PROBE: 4 };
+const SubState = { TRACKING: 0, INTER_CREEP: 1, TURNING: 2 };
+const ActionType = { NONE: 0, STRAIGHT: 1, LEFT: 2, RIGHT: 3 };
+const EventType = { NONE: 0, INTERSECTION: 1, FINISH: 2 };
+
+// --- Global State ---
+let canvas, ctx;
+let running = false;
+let drawing = false;
+let drawStart = null;
+let animationId = null;
+let lastTime = 0;
+let dt = 0.01; // 10ms fixed step
+
+// Track
+let trackImage = null;
+let trackCanvas = document.createElement('canvas');
+let trackCtx = trackCanvas.getContext('2d');
+trackCanvas.width = 800;
+trackCanvas.height = 500;
+let customTrack = null;
+let currentPreset = 'starter';
+
+// Robot
+let robot = {
+    x: 400, y: 250, theta: 0,
+    vx: 0, vy: 0, omega: 0,
+    sensors: [],
+    sensorCount: 5,
+    sensorSpacing: 24, // pixels
+    sensorReadings: [],
+    filteredReadings: [],
+    ambangKiri: 8, ambangKanan: 8,
+    lastError: 0,
+    error: 0,
+    integral: 0,
+    derivative: 0,
+    pidOutput: 0,
+    prevError: 0,
+    pidTimer: 0,
+    speedMaks: 85, speedMin: 40,
+    baseSpeed: 78,
+    turbo: 0, waktuLurus: 0,
+    prevLeftSpeed: 0, prevRightSpeed: 0,
+    leftSpeed: 0, rightSpeed: 0,
+    status: { jalan: false, modeOperasi: ModeOperasi.NORMAL, subState: SubState.TRACKING, subStateMulai: 0, subStateAksi: ActionType.NONE, targetAmbangBelok: 0, dalamGaris: true, recoveryMulai: 0, modeSetelKd: false },
+    // Track classifier
+    trackClassifier: null,
+    profileManager: null,
+    learningLapCount: 0,
+    probeLapDone: false,
+    lastLapCount: 0,
+    activeProfile: null,
+    // Lap timer
+    laps: [], lapMulai: 0, arc: 0, idxTerakhir: null,
+};
+
+// Track presets
+const presets = {
+    starter: { name: 'Starter Loop', draw: drawStarterTrack },
+    oval: { name: 'Fast Oval', draw: drawOvalTrack },
+    technical: { name: 'Technical Circuit', draw: drawTechnicalTrack },
+    custom: { name: 'Custom Track', draw: null }
+};
+
+// Profile storage
+let profiles = JSON.parse(localStorage.getItem('ukit_profiles') || '[]');
+let selectedProfileIndex = -1;
+
+// ============================================================================
+// INITIALIZATION
+// ============================================================================
+function init() {
+    canvas = document.getElementById('canvas');
+    ctx = canvas.getContext('2d');
+    
+    // Initialize track canvas
+    trackCtx.fillStyle = '#ffffff';
+    trackCtx.fillRect(0, 0, 800, 500);
+    drawStarterTrack();
+    
+    // Initialize robot
+    resetRobot();
+    
+    // Initialize UI
+    initTrackPresets();
+    initSensorViz();
+    initTelemetry();
+    updateProfileList();
+    
+    // Event listeners
+    canvas.addEventListener('mousedown', onMouseDown);
+    canvas.addEventListener('mousemove', onMouseMove);
+    canvas.addEventListener('mouseup', onMouseUp);
+    canvas.addEventListener('mouseleave', onMouseUp);
+    
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', onResize);
+    
+    // Start render loop
+    lastTime = performance.now();
+    renderLoop();
+    
+    console.log('uKit Line Follower Simulator initialized');
+}
+
+// Position mode for setting robot position on track
+let positionMode = false;
+
+function togglePositionMode() {
+    positionMode = !positionMode;
+    drawing = false; // Disable drawing when position mode is active
+    document.getElementById('btnPosition').classList.toggle('active', positionMode);
+    document.getElementById('btnDraw').classList.toggle('active', false);
+    document.getElementById('drawingIndicator').classList.add('hidden');
+    document.getElementById('positionIndicator').classList.toggle('hidden', !positionMode);
+    
+    if (positionMode) {
+        document.getElementById('btnPosition').textContent = '📍 Position ✓';
+    } else {
+        document.getElementById('btnPosition').textContent = '📍 Position';
+    }
+}
+
+// Set robot position on canvas click
+function setRobotPosition(x, y) {
+    // Find nearest point on track
+    let minDist = Infinity;
+    let closestPoint = {x: x, y: y};
+    
+    // Check main loop
+    for (let i = 0; i < trackCanvas.width; i += 5) {
+        for (let j = 0; j < trackCanvas.height; j += 5) {
+            const pixel = trackCtx.getImageData(i, j, 1, 1).data;
+            const brightness = (pixel[0] + pixel[1] + pixel[2]) / 3;
+            if (brightness < 128) { // Black pixel (track)
+                const dist = Math.hypot(i - x, j - y);
+                if (dist < minDist) {
+                    minDist = dist;
+                    closestPoint = {x: i, y: j};
+                }
+            }
+        }
+    }
+    
+    // If no track found nearby, use clicked position
+    if (minDist === Infinity) {
+        closestPoint = {x: x, y: y};
+    }
+    
+    // Calculate heading towards next track point
+    let nextPoint = findNextTrackPoint(closestPoint.x, closestPoint.y);
+    let theta = Math.atan2(nextPoint.y - closestPoint.y, nextPoint.x - closestPoint.x);
+    
+    robot.x = closestPoint.x;
+    robot.y = closestPoint.y;
+    robot.theta = theta;
+    robot.vx = robot.vy = robot.omega = 0;
+    robot.status.dalamGaris = true;
+    robot.status.recoveryMulai = 0;
+    robot.status.subState = SubState.TRACKING;
+    robot.status.subStateAksi = ActionType.NONE;
+    
+    console.log(`Robot positioned at (${robot.x.toFixed(1)}, ${robot.y.toFixed(1)}) heading ${(theta * 180 / Math.PI).toFixed(1)}°`);
+}
+
+function findNextTrackPoint(x, y) {
+    // Find a nearby track point in the forward direction
+    const searchRadius = 30;
+    let bestPoint = {x: x + Math.cos(robot.theta) * searchRadius, y: y + Math.sin(robot.theta) * searchRadius};
+    let minDist = Infinity;
+    
+    for (let i = 0; i < trackCanvas.width; i += 5) {
+        for (let j = 0; j < trackCanvas.height; j += 5) {
+            const pixel = trackCtx.getImageData(i, j, 1, 1).data;
+            const brightness = (pixel[0] + pixel[1] + pixel[2]) / 3;
+            if (brightness < 128) { // Track pixel
+                const dist = Math.hypot(i - x, j - y);
+                if (dist > 5 && dist < minDist) {
+                    minDist = dist;
+                    bestPoint = {x: i, y: j};
+                }
+            }
+        }
+    }
+    return bestPoint;
+}
+
+// Update the mouse click handler to support position mode
+const originalOnMouseDown = onMouseDown;
+function onMouseDown(e) {
+    if (positionMode) {
+        const rect = canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        setRobotPosition(x, y);
+        return;
+    }
+    originalOnMouseDown(e);
+}
+
+// Override onMouseDown
+onMouseDown = onMouseDown;
+
+function resetRobot() {
+    // Start position on track - find a point on the starter track
+    // Starter track has horizontal line at y=250 from x=200 to x=600
+    robot.x = 400; 
+    robot.y = 250;  // On the horizontal line
+    robot.theta = 0; // Pointing right along the line
+    robot.vx = robot.vy = robot.omega = 0;
+    robot.sensorReadings = [];
+    robot.filteredReadings = [];
+    robot.lastError = 0;
+    robot.error = 0;
+    robot.integral = 0;
+    robot.derivative = 0;
+    robot.pidOutput = 0;
+    robot.prevError = 0;
+    robot.pidTimer = 0;
+    robot.turbo = 0;
+    robot.waktuLurus = 0;
+    robot.prevLeftSpeed = robot.prevRightSpeed = 0;
+    robot.leftSpeed = robot.rightSpeed = 0;
+    robot.status = { jalan: false, modeOperasi: ModeOperasi.NORMAL, subState: SubState.TRACKING, subStateMulai: 0, subStateAksi: ActionType.NONE, targetAmbangBelok: 0, dalamGaris: true, recoveryMulai: 0, modeSetelKd: false };
+    robot.laps = [];
+    robot.lapMulai = performance.now();
+    robot.arc = 0;
+    robot.idxTerakhir = null;
+    robot.learningLapCount = 0;
+    robot.probeLapDone = false;
+    robot.lastLapCount = 0;
+    robot.activeProfile = null;
+    
+    // Initialize track classifier
+    robot.trackClassifier = new TrackClassifier();
+    robot.profileManager = new ProfileManager();
+    
+    // Update UI
+    document.getElementById('btnStart').textContent = '▶ Start';
+    updateModeDisplay();
+}
+
+// ============================================================================
+// TRACK MANAGEMENT
+// ============================================================================
+function drawStarterTrack() {
+    trackCtx.fillStyle = '#ffffff';
+    trackCtx.fillRect(0, 0, 800, 500);
+    trackCtx.strokeStyle = '#000000';
+    trackCtx.lineWidth = 24;
+    trackCtx.lineCap = 'round';
+    trackCtx.lineJoin = 'round';
+    
+    trackCtx.beginPath();
+    trackCtx.ellipse(400, 250, 200, 120, 0, 0, Math.PI * 2);
+    trackCtx.stroke();
+    
+    trackCtx.beginPath();
+    trackCtx.moveTo(200, 250);
+    trackCtx.lineTo(600, 250);
+    trackCtx.stroke();
+    
+    trackCtx.beginPath();
+    trackCtx.arc(300, 250, 50, 0, Math.PI);
+    trackCtx.stroke();
+    
+    trackCtx.beginPath();
+    trackCtx.arc(500, 250, 50, Math.PI, 2 * Math.PI);
+    trackCtx.stroke();
+}
+
+function drawOvalTrack() {
+    trackCtx.fillStyle = '#ffffff';
+    trackCtx.fillRect(0, 0, 800, 500);
+    trackCtx.strokeStyle = '#000000';
+    trackCtx.lineWidth = 20;
+    trackCtx.lineCap = 'round';
+    trackCtx.lineJoin = 'round';
+    
+    trackCtx.beginPath();
+    trackCtx.ellipse(400, 250, 280, 160, 0, 0, Math.PI * 2);
+    trackCtx.stroke();
+}
+
+function drawTechnicalTrack() {
+    trackCtx.fillStyle = '#ffffff';
+    trackCtx.fillRect(0, 0, 800, 500);
+    trackCtx.strokeStyle = '#000000';
+    trackCtx.lineWidth = 18;
+    trackCtx.lineCap = 'round';
+    trackCtx.lineJoin = 'round';
+    
+    // Complex figure-8 with sharp turns
+    trackCtx.beginPath();
+    trackCtx.moveTo(150, 250);
+    trackCtx.bezierCurveTo(150, 100, 350, 100, 350, 250);
+    trackCtx.bezierCurveTo(350, 400, 150, 400, 150, 250);
+    trackCtx.stroke();
+    
+    trackCtx.beginPath();
+    trackCtx.moveTo(650, 250);
+    trackCtx.bezierCurveTo(650, 100, 450, 100, 450, 250);
+    trackCtx.bezierCurveTo(450, 400, 650, 400, 650, 250);
+    trackCtx.stroke();
+    
+    // Connecting bridge
+    trackCtx.beginPath();
+    trackCtx.moveTo(350, 250);
+    trackCtx.lineTo(450, 250);
+    trackCtx.stroke();
+    
+    // Sharp turns
+    trackCtx.beginPath();
+    trackCtx.moveTo(150, 100);
+    trackCtx.lineTo(150, 50);
+    trackCtx.lineTo(350, 50);
+    trackCtx.lineTo(350, 100);
+    trackCtx.stroke();
+    
+    trackCtx.beginPath();
+    trackCtx.moveTo(650, 100);
+    trackCtx.lineTo(650, 50);
+    trackCtx.lineTo(450, 50);
+    trackCtx.lineTo(450, 100);
+    trackCtx.stroke();
+}
+
+function loadPreset(name) {
+    currentPreset = name;
+    customTrack = null;
+    trackCtx.fillStyle = '#ffffff';
+    trackCtx.fillRect(0, 0, 800, 500);
+    presets[name].draw();
+    
+    // Update preset buttons
+    document.querySelectorAll('.preset-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.preset === name);
+    });
+    
+    resetRobot();
+}
+
+function initTrackPresets() {
+    const container = document.getElementById('trackPresets');
+    container.innerHTML = '';
+    for (const [key, preset] of Object.entries(presets)) {
+        const btn = document.createElement('button');
+        btn.className = 'preset-btn' + (key === currentPreset ? ' active' : '');
+        btn.dataset.preset = key;
+        btn.textContent = preset.name;
+        btn.onclick = () => loadPreset(key);
+        container.appendChild(btn);
+    }
+}
+
+function clearTrack() {
+    trackCtx.fillStyle = '#ffffff';
+    trackCtx.fillRect(0, 0, 800, 500);
+    currentPreset = 'custom';
+    customTrack = trackCanvas;
+    initTrackPresets();
+}
+
+function toggleDrawMode() {
+    drawing = !drawing;
+    document.getElementById('btnDraw').classList.toggle('active', drawing);
+    document.getElementById('drawingIndicator').classList.toggle('hidden', !drawing);
+    canvas.style.cursor = drawing ? 'crosshair' : 'default';
+    
+    if (drawing) {
+        currentPreset = 'custom';
+        customTrack = trackCanvas;
+    }
+}
+
+function onMouseDown(e) {
+    if (!drawing) return;
+    const rect = canvas.getBoundingClientRect();
+    drawStart = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+}
+
+function onMouseMove(e) {
+    if (!drawing || !drawStart) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    
+    trackCtx.strokeStyle = '#000000';
+    trackCtx.lineWidth = 24;
+    trackCtx.lineCap = 'round';
+    trackCtx.lineJoin = 'round';
+    trackCtx.beginPath();
+    trackCtx.moveTo(drawStart.x, drawStart.y);
+    trackCtx.lineTo(x, y);
+    trackCtx.stroke();
+    
+    drawStart = { x, y };
+}
+
+function onMouseUp() {
+    drawStart = null;
+}
+
+function getTrackPixel(x, y) {
+    // Wrap coordinates for continuous simulation
+    const ix = Math.floor(x) % 800;
+    const iy = Math.floor(y) % 500;
+    const wrappedX = ix < 0 ? ix + 800 : ix;
+    const wrappedY = iy < 0 ? iy + 500 : iy;
+    
+    try {
+        const data = trackCtx.getImageData(wrappedX, wrappedY, 1, 1).data;
+        // Return brightness (0 = black/line, 255 = white/background)
+        return 255 - (data[0] + data[1] + data[2]) / 3;
+    } catch {
+        return 0;
+    }
+}
+
+// ============================================================================
+// SENSOR & PID LOGIC (Ported from C++)
+// ============================================================================
+function updateSensors() {
+    const sensorCount = robot.sensorCount;
+    const spacing = robot.sensorSpacing; // pixels
+    const halfCount = (sensorCount - 1) / 2;
+    
+    robot.sensorReadings = [];
+    robot.filteredReadings = [];
+    
+    for (let i = 0; i < sensorCount; i++) {
+        const lateralOffset = (i - halfCount) * spacing;
+        const sensorAngle = robot.theta - Math.PI / 2; // Sensors perpendicular to forward
+        
+        // Sensor position: ahead of robot center + lateral offset
+        const sx = robot.x + CONFIG.SENSOR_AHEAD * 100 * Math.cos(robot.theta) + lateralOffset * Math.cos(sensorAngle);
+        const sy = robot.y + CONFIG.SENSOR_AHEAD * 100 * Math.sin(robot.theta) + lateralOffset * Math.sin(sensorAngle);
+        
+        // Read track pixel (convert pixels to meters for track model)
+        // Track canvas is 800x500 pixels, world is ~8x5 meters
+        const worldX = sx / 100;
+        const worldY = sy / 100;
+        const pixelX = worldX * 100;
+        const pixelY = worldY * 100;
+        
+        const rawReading = getTrackPixel(pixelX, pixelY);
+        
+        // Add noise
+        const noise = (Math.random() - 0.5) * 2 * CONFIG.LINE_NOISE_STD;
+        const noisyReading = Math.max(0, Math.min(20, rawReading + noise));
+        
+        robot.sensorReadings.push(noisyReading);
+        
+        // Exponential filter (ALPHA_SENSOR)
+        let filtered = robot.filteredReadings[i];
+        if (filtered === undefined || filtered < 0) {
+            filtered = noisyReading;
+        } else {
+            filtered += CONFIG.ALPHA_SENSOR * (noisyReading - filtered);
+        }
+        robot.filteredReadings[i] = filtered;
+    }
+}
+
+function computeError() {
+    // Our convention: sensor 0 = leftmost, sensor N-1 = rightmost
+    // But uKit uses: ID2=left, ID1=right (2 sensors)
+    // For multi-sensor: weighted average
+    let weightedSum = 0;
+    let totalWeight = 0;
+    const sensorCount = robot.sensorCount;
+    const halfCount = (sensorCount - 1) / 2;
+    
+    for (let i = 0; i < sensorCount; i++) {
+        const pos = i - halfCount; // -2, -1, 0, 1, 2 for 5 sensors
+        const weight = robot.filteredReadings[i];
+        weightedSum += pos * weight;
+        totalWeight += weight;
+    }
+    
+    if (totalWeight > 0) {
+        robot.error = weightedSum / totalWeight;
+    } else {
+        robot.error = robot.lastError; // Hold last error when line lost
+    }
+}
+
+function pidStep() {
+    const dtSec = CONFIG.PID_INTERVAL_MS / 1000.0;
+    
+    robot.integral += robot.error * dtSec;
+    robot.integral = Math.max(-CONFIG.BATAS_INTEGRAL, Math.min(CONFIG.BATAS_INTEGRAL, robot.integral));
+    
+    robot.derivative = (robot.error - robot.prevError) / dtSec;
+    robot.pidOutput = CONFIG.KP * robot.error + CONFIG.KI * robot.integral + CONFIG.KD * robot.derivative;
+    robot.prevError = robot.error;
+}
+
+function updateTurbo() {
+    if (Math.abs(robot.error) < CONFIG.LURUS_THRESHOLD) {
+        if (robot.waktuLurus === 0) robot.waktuLurus = performance.now();
+        else if ((performance.now() - robot.waktuLurus) > CONFIG.LURUS_TIME_REQUIRED) {
+            robot.turbo = Math.min(robot.turbo + CONFIG.TURBO_RAMP_SPEED, CONFIG.KECEPATAN_TURBO);
+        }
+    } else {
+        robot.waktuLurus = 0;
+        robot.turbo = 0;
+    }
+}
+
+function computeMotorSpeeds() {
+    updateTurbo();
+    
+    const faktor = Math.abs(robot.pidOutput) * CONFIG.FAKTOR_REM_ADAPTIF;
+    let target = robot.speedMaks + robot.turbo - faktor;
+    target = Math.max(robot.speedMin, Math.min(CONFIG.SERVO_MAKS_DIPAKAI, target));
+    
+    let leftSpeed = target - robot.pidOutput;
+    let rightSpeed = target + robot.pidOutput;
+    
+    // Clamp
+    leftSpeed = Math.max(0, Math.min(CONFIG.SERVO_MAKS_DIPAKAI, leftSpeed));
+    rightSpeed = Math.max(0, Math.min(CONFIG.SERVO_MAKS_DIPAKAI, rightSpeed));
+    
+    // Deadband
+    if (leftSpeed === 0) leftSpeed = 0;
+    else leftSpeed = Math.max(leftSpeed, CONFIG.SERVO_MIN_EFEKTIF);
+    if (rightSpeed === 0) rightSpeed = 0;
+    else rightSpeed = Math.max(rightSpeed, CONFIG.SERVO_MIN_EFEKTIF);
+    
+    // Slew rate limiting
+    const maxSlew = CONFIG.SLEW_MAKS_PER_LOOP;
+    leftSpeed = Math.max(leftSpeed, robot.prevLeftSpeed - maxSlew);
+    leftSpeed = Math.min(leftSpeed, robot.prevLeftSpeed + maxSlew);
+    rightSpeed = Math.max(rightSpeed, robot.prevRightSpeed - maxSlew);
+    rightSpeed = Math.min(rightSpeed, robot.prevRightSpeed + maxSlew);
+    
+    robot.prevLeftSpeed = leftSpeed;
+    robot.prevRightSpeed = rightSpeed;
+    robot.leftSpeed = leftSpeed;
+    robot.rightSpeed = rightSpeed;
+    robot.baseSpeed = target;
+}
+
+function updatePhysics() {
+    // Differential drive kinematics
+    const vl = robot.leftSpeed * CONFIG.SPEED_TO_V;
+    const vr = robot.rightSpeed * CONFIG.SPEED_TO_V;
+    const v = (vl + vr) / 2.0;
+    const omega = (vr - vl) / CONFIG.WHEELBASE;
+    
+    robot.omega = omega;
+    robot.theta += omega * dt;
+    robot.vx = v * Math.cos(robot.theta);
+    robot.vy = v * Math.sin(robot.theta);
+    robot.x += robot.vx * dt;
+    robot.y += robot.vy * dt;
+}
+
+// Intersection detection with hysteresis (2 consecutive readings like Arduino code)
+let interCount = 0;
+
+function checkIntersection() {
+    // Check if both outer sensors (leftmost & rightmost) see line
+    const leftIdx = 0;
+    const rightIdx = robot.sensorCount - 1;
+    const leftVal = robot.filteredReadings[leftIdx];
+    const rightVal = robot.filteredReadings[rightIdx];
+    
+    if (leftVal >= robot.ambangKiri && rightVal >= robot.ambangKanan) {
+        if (interCount < 2) interCount++;
+    } else {
+        interCount = 0;
+    }
+    
+    return interCount >= 2;
+}
+
+function checkLostLine() {
+    const leftIdx = 0;
+    const rightIdx = robot.sensorCount - 1;
+    const leftVal = robot.filteredReadings[leftIdx];
+    const rightVal = robot.filteredReadings[rightIdx];
+    
+    return leftVal < robot.ambangKiri && rightVal < robot.ambangKanan;
+}
+
+function handleIntersection() {
+    // Creep through intersection (150ms at min speed)
+    robot.leftSpeed = robot.rightSpeed = robot.speedMin;
+    robot.prevLeftSpeed = robot.prevRightSpeed = robot.speedMin;
+    updatePhysics();
+    
+    // After creep, decide direction
+    const leftVal = robot.filteredReadings[0];
+    const rightVal = robot.filteredReadings[robot.sensorCount - 1];
+    
+    let action = ActionType.STRAIGHT;
+    if (robot.status.modeOperasi === ModeOperasi.RACING) {
+        // Use prediction (simplified)
+    }
+    if (leftVal > rightVal) action = ActionType.RIGHT;
+    else if (rightVal > leftVal) action = ActionType.LEFT;
+    else action = ActionType.STRAIGHT;
+    
+    if (action === ActionType.LEFT) {
+        robot.status.subState = SubState.TURNING;
+        robot.status.subStateMulai = performance.now();
+        robot.status.subStateAksi = ActionType.LEFT;
+        robot.status.targetAmbangBelok = robot.ambangKiri;
+    } else if (action === ActionType.RIGHT) {
+        robot.status.subState = SubState.TURNING;
+        robot.status.subStateMulai = performance.now();
+        robot.status.subStateAksi = ActionType.RIGHT;
+        robot.status.targetAmbangBelok = robot.ambangKanan;
+    } else {
+        robot.status.subState = SubState.TRACKING;
+    }
+    
+    // Record event if learning/probe
+    if (robot.status.modeOperasi === ModeOperasi.LEARNING || robot.status.modeOperasi === ModeOperasi.PROBE) {
+        recordEvent(EventType.INTERSECTION, action);
+    }
+}
+
+function handleTurning() {
+    const elapsed = performance.now() - robot.status.subStateMulai;
+    
+    if (elapsed < 250) {
+        // Kick phase - spin in place
+        const speed = robot.speedMin * 0.8;
+        if (robot.status.subStateAksi === ActionType.LEFT) {
+            robot.leftSpeed = -speed;
+            robot.rightSpeed = speed;
+        } else {
+            robot.leftSpeed = speed;
+            robot.rightSpeed = -speed;
+        }
+    } else {
+        // Check if line found
+        const targetSensor = robot.status.subStateAksi === ActionType.LEFT ? 0 : robot.sensorCount - 1;
+        const targetVal = robot.filteredReadings[targetSensor];
+        
+        if (targetVal >= robot.status.targetAmbangBelok || elapsed > CONFIG.BELOK_TIMEOUT_MS) {
+            robot.status.subState = SubState.TRACKING;
+            robot.status.subStateAksi = ActionType.NONE;
+            robot.status.subStateMulai = 0;
+        } else {
+            const speed = robot.speedMin * 0.8;
+            if (robot.status.subStateAksi === ActionType.LEFT) {
+                robot.leftSpeed = -speed;
+                robot.rightSpeed = speed;
+            } else {
+                robot.leftSpeed = speed;
+                robot.rightSpeed = -speed;
+            }
+        }
+    }
+    updatePhysics();
+}
+
+function handleLostLineRecovery() {
+    if (robot.status.recoveryMulai === 0) {
+        robot.status.recoveryMulai = performance.now();
+    }
+    
+    const elapsed = performance.now() - robot.status.recoveryMulai;
+    
+    if (elapsed > CONFIG.RECOVERY_TIMEOUT_MS) {
+        robot.status.jalan = false;
+        return;
+    }
+    
+    // Spin toward last error direction
+    const speed = robot.speedMin * 0.8;
+    const ccw = robot.lastError > 0;
+    if (ccw) {
+        robot.leftSpeed = -speed;
+        robot.rightSpeed = speed;
+    } else {
+        robot.leftSpeed = speed;
+        robot.rightSpeed = -speed;
+    }
+    updatePhysics();
+    
+    // Check if line found
+    const leftVal = robot.filteredReadings[0];
+    const rightVal = robot.filteredReadings[robot.sensorCount - 1];
+    if (leftVal >= robot.ambangKiri || rightVal >= robot.ambangKanan) {
+        robot.status.recoveryMulai = 0;
+        robot.integral = 0;
+        robot.prevError = robot.error;
+    }
+}
+
+function checkLap() {
+    // Simplified: check if robot crosses start line area
+    // For starter track, start is at top of oval (y ~ 130, x ~ 400)
+    if (robot.idxTerakhir !== null) {
+        // Track progress along oval perimeter
+        // Simplified: count when robot passes near start position moving in correct direction
+        if (robot.y < 150 && robot.prevY >= 150 && robot.x > 350 && robot.x < 450) {
+            const now = performance.now();
+            const lapTime = now - robot.lapMulai;
+            if (lapTime >= 3000) { // Min 3 seconds
+                robot.laps.push(lapTime);
+                robot.lapMulai = now;
+                robot.lastLapCount = robot.laps.length;
+                
+                // Trigger track classifier lap complete
+                if (robot.trackClassifier) {
+                    robot.trackClassifier.onLapComplete(lapTime, now);
+                    handleLapComplete(lapTime);
+                }
+            }
+        }
+    }
+    robot.prevY = robot.y;
+}
+
+function handleLapComplete(lapTimeMs) {
+    const mode = robot.status.modeOperasi;
+    
+    if (mode === ModeOperasi.PROBE) {
+        if (!robot.probeLapDone) {
+            const features = robot.trackClassifier.finalize();
+            robot.probeLapDone = true;
+            
+            console.log('Probe lap done:', features);
+            
+            // Try match
+            const matchIdx = robot.profileManager.findMatchingProfile(features.segment_hash);
+            if (matchIdx >= 0) {
+                const profile = robot.profileManager.getProfile(matchIdx);
+                robot.profileManager.activateProfile(matchIdx);
+                applyProfile(profile);
+                robot.activeProfile = profile;
+                setMode('racing');
+                console.log('Track matched:', profile.name);
+            } else {
+                setMode('learning');
+                robot.learningLapCount = 0;
+                console.log('Track unknown, starting learning');
+            }
+            robot.trackClassifier.reset();
+        }
+    } else if (mode === ModeOperasi.LEARNING) {
+        robot.learningLapCount++;
+        console.log(`Learning lap ${robot.learningLapCount}: ${(lapTimeMs/1000).toFixed(2)}s`);
+        
+        if (robot.learningLapCount >= CONFIG.MIN_LEARNING_LAPS) {
+            const features = robot.trackClassifier.finalize();
+            const slot = robot.profileManager.saveProfile(features, CONFIG.KP, CONFIG.KI, CONFIG.KD, 
+                robot.speedMaks, robot.speedMin, robot.ambangKiri, robot.ambangKanan, 'AutoTrack');
+            if (slot >= 0) {
+                const profile = robot.profileManager.getProfile(slot);
+                robot.profileManager.activateProfile(slot);
+                applyProfile(profile);
+                robot.activeProfile = profile;
+                setMode('racing');
+                console.log('Profile saved, entering racing');
+            }
+            robot.trackClassifier.reset();
+        }
+    } else if (mode === ModeOperasi.RACING) {
+        if (robot.activeProfile) {
+            robot.activeProfile.lap_count++;
+            if (robot.activeProfile.best_lap_ms === 0 || lapTimeMs < robot.activeProfile.best_lap_ms) {
+                robot.activeProfile.best_lap_ms = lapTimeMs;
+            }
+            robot.activeProfile.avg_lap_ms = Math.round(
+                (robot.activeProfile.avg_lap_ms * (robot.activeProfile.lap_count - 1) + lapTimeMs) / robot.activeProfile.lap_count
+            );
+            robot.profileManager.saveToEEPROM(robot.profileManager.activeIndex_);
+            updateProfileList();
+        }
+        updateLapTimes();
+    }
+}
+
+function applyProfile(profile) {
+    CONFIG.KP = profile.Kp;
+    CONFIG.KI = profile.Ki;
+    CONFIG.KD = profile.Kd;
+    robot.speedMaks = profile.speed_max;
+    robot.speedMin = profile.speed_min;
+    robot.ambangKiri = profile.ambang_kiri;
+    robot.ambangKanan = profile.ambang_kanan;
+    
+    // Update UI sliders
+    document.getElementById('kpSlider').value = profile.Kp;
+    document.getElementById('kiSlider').value = profile.Ki;
+    document.getElementById('kdSlider').value = profile.Kd;
+    document.getElementById('speedSlider').value = profile.speed_max;
+    document.getElementById('baseSpeedSlider').value = profile.speed_max;
+    updateSliderDisplays();
+}
+
+function recordEvent(type, action) {
+    if (robot.trackClassifier) {
+        robot.trackClassifier.onIntersection(action);
+    }
+    if (robot.profileManager && (robot.status.modeOperasi === ModeOperasi.LEARNING || robot.status.modeOperasi === ModeOperasi.PROBE)) {
+        // Profile manager records waypoints internally
+    }
+}
+
+function simulationStep() {
+    if (!robot.status.jalan) return;
+    
+    // Safety checks (simplified)
+    
+    // Update sensors
+    updateSensors();
+    
+    // Check intersection
+    if (checkIntersection()) {
+        handleIntersection();
+        return;
+    }
+    
+    // Handle turning state
+    if (robot.status.subState === SubState.TURNING) {
+        handleTurning();
+        return;
+    }
+    
+    // Check lost line
+    if (checkLostLine()) {
+        handleLostLineRecovery();
+        return;
+    }
+    
+    // Normal PID tracking
+    robot.status.dalamGaris = true;
+    robot.status.subState = SubState.TRACKING;
+    
+    // PID step
+    pidStep();
+    
+    // Motor speeds
+    computeMotorSpeeds();
+    
+    // Physics
+    updatePhysics();
+    
+    // Check lap
+    checkLap();
+    
+    // Track classifier update
+    if (robot.trackClassifier && (robot.status.modeOperasi === ModeOperasi.PROBE || robot.status.modeOperasi === ModeOperasi.LEARNING)) {
+        robot.trackClassifier.update(
+            robot.filteredReadings[0],
+            robot.filteredReadings[robot.sensorCount - 1],
+            robot.error,
+            robot.pidOutput,
+            robot.leftSpeed,
+            robot.rightSpeed,
+            0, // IMU lateral accel (not simulated)
+            performance.now()
+        );
+    }
+}
+
+// ============================================================================
+// TRACK CLASSIFIER (JavaScript Port)
+// ============================================================================
+class TrackClassifier {
+    constructor() {
+        this.reset();
+    }
+    
+    reset() {
+        this.segmentStartTimeMs = 0;
+        this.segmentErrorSum = 0;
+        this.segmentErrorCount = 0;
+        this.segmentLateralSum = 0;
+        this.segmentLateralCount = 0;
+        this.currentSegmentType = SegmentType.STRAIGHT;
+        this.segmentCount = 0;
+        this.segments = [];
+        this.lapStartTimeMs = 0;
+        this.totalLateralSum = 0;
+        this.totalLateralCount = 0;
+        this.intersectionCount = 0;
+        this.intersectionActions = [];
+        this.features = {
+            segment_count: 0,
+            intersection_count: 0,
+            total_lap_time_ms: 0,
+            straight_ratio: 0,
+            avg_curve_radius_m: 0,
+            intersection_density: 0,
+            optimal_speed_est: 0,
+            max_lateral_accel: 0,
+            segment_hash: 0,
+            segment_sequence: [],
+            track_class: TrackClass.UNKNOWN
+        };
+    }
+    
+    update(bk, bn, error, pidValue, speedKiri, speedKanan, imuLatAccel, currentTimeMs) {
+        if (this.lapStartTimeMs === 0) {
+            this.lapStartTimeMs = currentTimeMs;
+            this.segmentStartTimeMs = currentTimeMs;
+        }
+        
+        if (imuLatAccel !== 0) {
+            this.totalLateralSum += Math.abs(imuLatAccel) * 100;
+            this.totalLateralCount++;
+            this.segmentLateralSum += Math.abs(imuLatAccel) * 100;
+            this.segmentLateralCount++;
+        }
+        
+        this.segmentErrorSum += error * 100;
+        this.segmentErrorCount++;
+        
+        const newSegType = this.classifySegment(error);
+        if (newSegType !== this.currentSegmentType) {
+            const duration = currentTimeMs - this.segmentStartTimeMs;
+            if (duration >= CONFIG.SEG_MIN_LENGTH_MS) {
+                this.finalizeSegment(currentTimeMs);
+                this.currentSegmentType = newSegType;
+                this.segmentStartTimeMs = currentTimeMs;
+                this.segmentErrorSum = error * 100;
+                this.segmentErrorCount = 1;
+                this.segmentLateralSum = 0;
+                this.segmentLateralCount = 0;
+            }
+        }
+    }
+    
+    onIntersection(action) {
+        this.intersectionCount++;
+        this.intersectionActions.push(action);
+        
+        const seg = {
+            type: SegmentType.INTERSECTION,
+            length_ms: 150,
+            avg_error: 0,
+            action: action,
+            max_lateral_g: 0
+        };
+        if (this.segmentCount < 20) {
+            this.segments.push(seg);
+            this.features.segment_sequence.push((seg.type << 8) | Math.min(255, seg.length_ms / 50));
+            this.segmentCount++;
+        }
+    }
+    
+    onLapComplete(lapTimeMs, currentTimeMs) {
+        this.finalizeSegment(currentTimeMs);
+        this.features.total_lap_time_ms = lapTimeMs;
+    }
+    
+    finalizeSegment(currentTimeMs) {
+        if (this.segmentCount >= 20) return;
+        const durationMs = currentTimeMs - this.segmentStartTimeMs;
+        if (durationMs < CONFIG.SEG_MIN_LENGTH_MS) return;
+        
+        let avgError = 0;
+        if (this.segmentErrorCount > 0) avgError = this.segmentErrorSum / this.segmentErrorCount;
+        
+        let maxLatG = 0;
+        if (this.segmentLateralCount > 0) maxLatG = this.segmentLateralSum / this.segmentLateralCount;
+        
+        const seg = {
+            type: this.currentSegmentType,
+            length_ms: Math.min(65535, durationMs),
+            avg_error: Math.round(avgError),
+            action: 0,
+            max_lateral_g: Math.round(maxLatG)
+        };
+        
+        this.segments.push(seg);
+        this.features.segment_sequence.push((seg.type << 8) | Math.min(255, seg.length_ms / 50));
+        this.segmentCount++;
+    }
+    
+    classifySegment(error) {
+        if (Math.abs(error) < CONFIG.SEG_STRAIGHT_ERROR_THRESHOLD) return SegmentType.STRAIGHT;
+        if (error > CONFIG.SEG_CURVE_ERROR_THRESHOLD) return SegmentType.CURVE_LEFT;
+        if (error < -CONFIG.SEG_CURVE_ERROR_THRESHOLD) return SegmentType.CURVE_RIGHT;
+        return this.currentSegmentType;
+    }
+    
+    finalize() {
+        this.features.segment_count = this.segmentCount;
+        this.features.intersection_count = this.intersectionCount;
+        
+        if (this.segmentCount === 0) {
+            this.features.segment_hash = 0;
+            this.features.track_class = TrackClass.UNKNOWN;
+            return this.features;
+        }
+        
+        let totalTime = 0, straightTime = 0, curveErrorSum = 0, curveCount = 0;
+        for (const seg of this.segments) {
+            totalTime += seg.length_ms;
+            if (seg.type === SegmentType.STRAIGHT) straightTime += seg.length_ms;
+            else if (seg.type === SegmentType.CURVE_LEFT || seg.type === SegmentType.CURVE_RIGHT) {
+                curveErrorSum += Math.abs(seg.avg_error) / 100.0;
+                curveCount++;
+            }
+        }
+        
+        this.features.total_lap_time_ms = totalTime;
+        this.features.straight_ratio = totalTime > 0 ? straightTime / totalTime : 0;
+        
+        if (curveCount > 0) {
+            const avgCurveError = curveErrorSum / curveCount;
+            this.features.avg_curve_radius_m = Math.max(0.3, 5.0 / Math.max(1.0, avgCurveError));
+        }
+        
+        const lapDistanceEst = totalTime * 0.0006;
+        this.features.intersection_density = this.intersectionCount > 0 && lapDistanceEst > 0.1 ? this.intersectionCount / lapDistanceEst : 0;
+        
+        if (this.totalLateralCount > 0) {
+            this.features.max_lateral_accel = this.totalLateralSum / 100.0 / this.totalLateralCount;
+        }
+        
+        if (this.features.avg_curve_radius_m > 0) {
+            this.features.optimal_speed_est = Math.min(1.5, Math.sqrt(this.features.avg_curve_radius_m * 2.0));
+        }
+        
+        this.features.segment_hash = this.computeSignature(this.features);
+        this.features.track_class = this.classify(this.features);
+        
+        return this.features;
+    }
+    
+    computeSignature(f) {
+        let hash = 2166136261 >>> 0;
+        for (let i = 0; i < f.segment_count; i++) {
+            hash ^= f.segment_sequence[i];
+            hash = Math.imul(hash, 16777619) >>> 0;
+        }
+        for (let i = 0; i < this.intersectionCount; i++) {
+            hash ^= this.intersectionActions[i];
+            hash = Math.imul(hash, 16777619) >>> 0;
+        }
+        return hash >>> 0;
+    }
+    
+    compareSignatures(hash1, hash2) {
+        if (hash1 === hash2) return 100;
+        let xor = hash1 ^ hash2;
+        let diffBits = 0;
+        for (let i = 0; i < 32; i++) if (xor & (1 << i)) diffBits++;
+        return Math.round(100 * (32 - diffBits) / 32);
+    }
+    
+    classify(f) {
+        if (f.straight_ratio > 0.7 && f.intersection_density < 0.5) return TrackClass.DRAG_STRIP;
+        if (f.avg_curve_radius_m < 0.8 && f.intersection_density > 1.0) return TrackClass.TIGHT_TECHNICAL;
+        if (f.avg_curve_radius_m > 1.5 && f.straight_ratio > 0.3) return TrackClass.FLOWING_SWEEPERS;
+        if (f.intersection_count > 4) return TrackClass.MIXED_COMPLEX;
+        return TrackClass.UNKNOWN;
+    }
+}
+
+// ============================================================================
+// PROFILE MANAGER (JavaScript Port)
+// ============================================================================
+class ProfileManager {
+    constructor() {
+        this.profiles = [];
+        this.activeIndex = -1;
+        this.load();
+    }
+    
+    load() {
+        try {
+            const data = JSON.parse(localStorage.getItem('ukit_profiles') || '[]');
+            this.profiles = data.map(p => ({
+                ...p,
+                segments: p.segments.map(s => ({ ...s }))
+            }));
+            this.activeIndex = data.findIndex(p => p.active) || -1;
+        } catch {
+            this.profiles = [];
+            this.activeIndex = -1;
+        }
+    }
+    
+    save() {
+        const data = this.profiles.map((p, i) => ({ ...p, active: i === this.activeIndex }));
+        localStorage.setItem('ukit_profiles', JSON.stringify(data));
+    }
+    
+    findMatchingProfile(signatureHash) {
+        for (let i = 0; i < this.profiles.length; i++) {
+            if (this.profiles[i].signature_hash === 0) continue;
+            const sim = this.compareHashes(signatureHash, this.profiles[i].signature_hash);
+            if (sim >= CONFIG.SIGNATURE_MATCH_THRESHOLD) return i;
+        }
+        return -1;
+    }
+    
+    compareHashes(h1, h2) {
+        if (h1 === h2) return 100;
+        let xor = h1 ^ h2, diffBits = 0;
+        for (let i = 0; i < 32; i++) if (xor & (1 << i)) diffBits++;
+        return 100 * (32 - diffBits) / 32;
+    }
+    
+    activateProfile(index) {
+        if (index >= 0 && index < this.profiles.length) {
+            this.activeIndex = index;
+            this.save();
+            return true;
+        }
+        return false;
+    }
+    
+    getProfile(index) {
+        return this.profiles[index] || null;
+    }
+    
+    getActiveProfile() {
+        return this.profiles[this.activeIndex] || null;
+    }
+    
+    saveProfile(features, Kp, Ki, Kd, speedMax, speedMin, ambangKiri, ambangKanan, name) {
+        let slot = -1;
+        if (this.profiles.length < 2) {
+            slot = this.profiles.length;
+            this.profiles.push({});
+        } else {
+            let oldest = 0;
+            for (let i = 1; i < this.profiles.length; i++) {
+                if (this.profiles[i].last_updated < this.profiles[oldest].last_updated) oldest = i;
+            }
+            slot = oldest;
+        }
+        
+        const profile = {
+            signature_hash: features.segment_hash,
+            version: 1,
+            name: name,
+            lap_count: 0,
+            last_updated: Date.now(),
+            Kp, Ki, Kd,
+            speed_max: speedMax, speed_min: speedMin,
+            turbo_enabled: 1,
+            ambang_kiri: ambangKiri, ambang_kanan: ambangKanan,
+            segment_count: features.segment_count,
+            segments: features.segments.map(s => ({...s})),
+            best_lap_ms: 0, avg_lap_ms: 0, convergence_laps: 0,
+            active: false
+        };
+        
+        this.profiles[slot] = profile;
+        this.save();
+        return slot;
+    }
+}
+
+// ============================================================================
+// RENDERING
+// ============================================================================
+function renderLoop() {
+    const now = performance.now();
+    dt = Math.min((now - lastTime) / 1000, 0.1);
+    lastTime = now;
+    
+    if (running) {
+        // Fixed timestep simulation
+        const steps = Math.floor(dt / 0.01);
+        for (let i = 0; i < steps; i++) {
+            simulationStep();
+        }
+    }
+    
+    render();
+    animationId = requestAnimationFrame(renderLoop);
+}
+
+function render() {
+    // Clear
+    ctx.fillStyle = '#0f0f1a';
+    ctx.fillRect(0, 0, 800, 500);
+    
+    // Draw track
+    ctx.drawImage(trackCanvas, 0, 0);
+    
+    // Draw robot
+    drawRobot();
+    
+    // Draw sensors
+    drawSensors();
+    
+    // Draw sensor rays (debug)
+    if (robot.filteredReadings.length > 0) {
+        drawSensorRays();
+    }
+    
+    // Update UI
+    updateInfoPanel();
+    updateTelemetry();
+    updateSensorViz();
+    updateModeDisplay();
+    updateLapTimes();
+    updateStatusIndicators();
+}
+
+function drawRobot() {
+    ctx.save();
+    ctx.translate(robot.x, robot.y);
+    ctx.rotate(robot.theta);
+    
+    // Robot body
+    ctx.fillStyle = robot.status.jalan ? '#00d9ff' : '#666';
+    ctx.strokeStyle = '#00ffff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-30, -20, 60, 40, 5);
+    ctx.fill();
+    ctx.stroke();
+    
+    // Heading indicator
+    ctx.fillStyle = '#ff8c00';
+    ctx.beginPath();
+    ctx.moveTo(30, 0);
+    ctx.lineTo(50, -10);
+    ctx.lineTo(50, 10);
+    ctx.closePath();
+    ctx.fill();
+    
+    // Wheels
+    ctx.fillStyle = '#333';
+    ctx.fillRect(-35, -25, 10, 10);
+    ctx.fillRect(-35, 15, 10, 10);
+    ctx.fillRect(25, -25, 10, 10);
+    ctx.fillRect(25, 15, 10, 10);
+    
+    ctx.restore();
+}
+
+function drawSensors() {
+    const sensorCount = robot.sensorCount;
+    const spacing = robot.sensorSpacing;
+    const halfCount = (sensorCount - 1) / 2;
+    
+    for (let i = 0; i < sensorCount; i++) {
+        const lateralOffset = (i - halfCount) * spacing;
+        const sensorAngle = robot.theta - Math.PI / 2;
+        
+        const sx = robot.x + CONFIG.SENSOR_AHEAD * 100 * Math.cos(robot.theta) + lateralOffset * Math.cos(sensorAngle);
+        const sy = robot.y + CONFIG.SENSOR_AHEAD * 100 * Math.sin(robot.theta) + lateralOffset * Math.sin(sensorAngle);
+        
+        const reading = robot.filteredReadings[i];
+        const threshold = (i === 0) ? robot.ambangKiri : (i === sensorCount - 1 ? robot.ambangKanan : 8);
+        const active = reading >= threshold;
+        
+        ctx.beginPath();
+        ctx.arc(sx, sy, 6, 0, Math.PI * 2);
+        ctx.fillStyle = active ? '#ff8c00' : (reading > threshold * 0.5 ? '#ffcc00' : '#444');
+        ctx.fill();
+        ctx.strokeStyle = active ? '#ff8c00' : '#666';
+        ctx.lineWidth = active ? 2 : 1;
+        ctx.stroke();
+        
+        // Reading value
+        ctx.fillStyle = '#00d9ff';
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(Math.round(reading), sx, sy - 12);
+    }
+}
+
+function drawSensorRays() {
+    const sensorCount = robot.sensorCount;
+    const spacing = robot.sensorSpacing;
+    const halfCount = (sensorCount - 1) / 2;
+    
+    ctx.strokeStyle = 'rgba(0, 217, 255, 0.2)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([5, 5]);
+    
+    for (let i = 0; i < sensorCount; i++) {
+        const lateralOffset = (i - halfCount) * spacing;
+        const sensorAngle = robot.theta - Math.PI / 2;
+        
+        const sx = robot.x + CONFIG.SENSOR_AHEAD * 100 * Math.cos(robot.theta) + lateralOffset * Math.cos(sensorAngle);
+        const sy = robot.y + CONFIG.SENSOR_AHEAD * 100 * Math.sin(robot.theta) + lateralOffset * Math.sin(sensorAngle);
+        
+        ctx.beginPath();
+        ctx.moveTo(robot.x, robot.y);
+        ctx.lineTo(sx, sy);
+        ctx.stroke();
+    }
+    ctx.setLineDash([]);
+}
+
+// ============================================================================
+// UI UPDATES
+// ============================================================================
+function updateInfoPanel() {
+    const modeNames = ['NORMAL', 'LEARNING', 'RACING', 'RC', 'PROBE'];
+    document.getElementById('modeDisplay').textContent = modeNames[robot.status.modeOperasi] || 'NORMAL';
+    document.getElementById('speedDisplay').textContent = Math.round(Math.sqrt(robot.vx**2 + robot.vy**2) / CONFIG.SPEED_TO_V);
+    document.getElementById('errorDisplay').textContent = robot.error.toFixed(2);
+    document.getElementById('steeringDisplay').textContent = robot.pidOutput.toFixed(2);
+    
+    if (robot.laps.length > 0) {
+        document.getElementById('lapTimeDisplay').textContent = (robot.laps[robot.laps.length - 1] / 1000).toFixed(2) + 's';
+        document.getElementById('bestLapDisplay').textContent = (Math.min(...robot.laps) / 1000).toFixed(2) + 's';
+    } else {
+        document.getElementById('lapTimeDisplay').textContent = '0.00s';
+        document.getElementById('bestLapDisplay').textContent = '--';
+    }
+    
+    // Track contact %
+    const activeSensors = robot.filteredReadings.filter((r, i) => {
+        const th = (i === 0) ? robot.ambangKiri : (i === robot.sensorCount - 1 ? robot.ambangKanan : 8);
+        return r >= th;
+    }).length;
+    document.getElementById('contactDisplay').textContent = Math.round((activeSensors / robot.sensorCount) * 100) + '%';
+}
+
+function updateTelemetry() {
+    const grid = document.getElementById('telemetryGrid');
+    const items = [
+        { label: 'Kp', value: CONFIG.KP.toFixed(3) },
+        { label: 'Ki', value: CONFIG.KI.toFixed(3) },
+        { label: 'Kd', value: CONFIG.KD.toFixed(3) },
+        { label: 'Integral', value: robot.integral.toFixed(1) },
+        { label: 'Derivative', value: robot.derivative.toFixed(1) },
+        { label: 'PID Out', value: robot.pidOutput.toFixed(1) },
+        { label: 'Left Speed', value: robot.leftSpeed },
+        { label: 'Right Speed', value: robot.rightSpeed },
+        { label: 'Base Speed', value: Math.round(robot.baseSpeed) },
+        { label: 'Turbo', value: robot.turbo },
+        { label: 'Omega', value: robot.omega.toFixed(3) },
+        { label: 'Theta', value: (robot.theta * 180 / Math.PI).toFixed(1) + '°' },
+    ];
+    
+    grid.innerHTML = items.map(item => `
+        <div class="telemetry-item">
+            <div class="label">${item.label}</div>
+            <div class="value">${item.value}</div>
+        </div>
+    `).join('');
+}
+
+function initTelemetry() {
+    updateTelemetry();
+}
+
+function initSensorViz() {
+    const container = document.getElementById('sensorViz');
+    updateSensorViz();
+}
+
+function updateSensorViz() {
+    const container = document.getElementById('sensorViz');
+    const sensorCount = robot.sensorCount;
+    
+    container.innerHTML = '';
+    for (let i = 0; i < sensorCount; i++) {
+        const reading = robot.filteredReadings[i] || 0;
+        const threshold = (i === 0) ? robot.ambangKiri : (i === sensorCount - 1 ? robot.ambangKanan : 8);
+        const active = reading >= threshold;
+        const pct = Math.min(100, (reading / 20) * 100);
+        
+        const bar = document.createElement('div');
+        bar.className = 'sensor-bar' + (active ? ' active' : '');
+        bar.innerHTML = `
+            <div class="fill" style="height: ${pct}%"></div>
+            <div class="label">${i === 0 ? 'L' : (i === sensorCount - 1 ? 'R' : i)}</div>
+        `;
+        bar.title = `Sensor ${i}: ${reading.toFixed(1)} (th: ${threshold})`;
+        container.appendChild(bar);
+    }
+}
+
+function updateModeDisplay() {
+    const modeNames = ['NORMAL', 'LEARNING', 'RACING', 'RC', 'PROBE'];
+    const modeColors = ['', '', '', '', 'probe'];
+    document.getElementById('modeDisplay').textContent = modeNames[robot.status.modeOperasi] || 'NORMAL';
+    document.getElementById('modeDisplay').className = 'info-value ' + (modeColors[robot.status.modeOperasi] || '');
+}
+
+function updateStatusIndicators() {
+    const container = document.getElementById('statusIndicators');
+    const badges = [];
+    
+    if (robot.status.jalan) badges.push({text: 'RUNNING', class: 'active'});
+    else badges.push({text: 'STOPPED', class: ''});
+    
+    if (robot.status.modeOperasi === ModeOperasi.PROBE) badges.push({text: 'PROBE', class: 'probe'});
+    else if (robot.status.modeOperasi === ModeOperasi.LEARNING) badges.push({text: 'LEARNING', class: 'learning'});
+    else if (robot.status.modeOperasi === ModeOperasi.RACING) badges.push({text: 'RACING', class: 'racing'});
+    
+    if (robot.activeProfile) badges.push({text: robot.activeProfile.name, class: 'active'});
+    
+    if (robot.status.subState === SubState.TURNING) badges.push({text: 'TURNING', class: 'active'});
+    if (robot.status.recoveryMulai > 0) badges.push({text: 'RECOVERY', class: 'active'});
+    
+    container.innerHTML = badges.map(b => `<span class="status-badge ${b.class}">${b.text}</span>`).join('');
+}
+
+function updateLapTimes() {
+    const container = document.getElementById('lapTimes');
+    if (robot.laps.length === 0) {
+        container.innerHTML = '<div style="color:#888;font-size:0.8rem;">No laps yet</div>';
+        return;
+    }
+    
+    const best = Math.min(...robot.laps);
+    container.innerHTML = robot.laps.map((lap, i) => `
+        <div class="lap-time ${lap === best ? 'best' : ''}">
+            <span class="num">#${i + 1}</span>
+            <span class="time">${(lap / 1000).toFixed(2)}s</span>
+        </div>
+    `).join('');
+}
+
+// ============================================================================
+// CONTROLS
+// ============================================================================
+function toggleRun() {
+    running = !running;
+    robot.status.jalan = running;
+    document.getElementById('btnStart').textContent = running ? '⏸ Pause' : '▶ Start';
+    document.getElementById('btnStep').disabled = running;
+}
+
+function stepSimulation() {
+    if (running) return;
+    simulationStep();
+    render();
+}
+
+function resetSimulation() {
+    running = false;
+    robot.status.jalan = false;
+    resetRobot();
+    document.getElementById('btnStart').textContent = '▶ Start';
+    document.getElementById('btnStep').disabled = false;
+}
+
+function onKeyDown(e) {
+    if (e.target.tagName === 'INPUT') return;
+    
+    switch (e.code) {
+        case 'Space':
+            e.preventDefault();
+            toggleRun();
+            break;
+        case 'KeyN':
+            e.preventDefault();
+            stepSimulation();
+            break;
+        case 'KeyR':
+            e.preventDefault();
+            resetSimulation();
+            break;
+        case 'KeyD':
+            e.preventDefault();
+            toggleDrawMode();
+            break;
+        case 'KeyF':
+            e.preventDefault();
+            toggleFullscreen();
+            break;
+        case 'KeyP':
+            e.preventDefault();
+            togglePositionMode();
+            break;
+    }
+}
+
+function onResize() {
+    // Canvas size fixed at 800x500
+}
+
+function toggleFullscreen() {
+    if (!document.fullscreenElement) {
+        canvas.requestFullscreen().catch(() => {});
+    } else {
+        document.exitFullscreen();
+    }
+}
+
+// ============================================================================
+// SLIDER HANDLERS
+// ============================================================================
+function updateSpeed(val) {
+    robot.speedMaks = parseInt(val);
+    robot.baseSpeed = robot.speedMaks;
+    document.getElementById('speedVal').textContent = val;
+    document.getElementById('speedSlider').value = val;
+    document.getElementById('baseSpeedSlider').value = val;
+    document.getElementById('baseSpeedVal').textContent = val;
+}
+
+function updateSensorCount(val) {
+    robot.sensorCount = parseInt(val);
+    document.getElementById('sensorCountVal').textContent = val;
+    resetRobot(); // Reinitialize sensors
+}
+
+function updateSensorSpacing(val) {
+    robot.sensorSpacing = parseInt(val);
+    document.getElementById('sensorSpacingVal').textContent = val;
+}
+
+function updateRobotAngle(val) {
+    robot.theta = (parseInt(val) * Math.PI) / 180;
+    document.getElementById('robotAngleVal').textContent = val;
+}
+
+function rotateRobot(degrees) {
+    let current = parseInt(document.getElementById('robotAngleSlider').value);
+    let newAngle = (current + degrees + 360) % 360;
+    document.getElementById('robotAngleSlider').value = newAngle;
+    updateRobotAngle(newAngle);
+}
+
+function updateKp(val) {
+    CONFIG.KP = parseFloat(val);
+    document.getElementById('kpVal').textContent = parseFloat(val).toFixed(3);
+}
+
+function updateKi(val) {
+    CONFIG.KI = parseFloat(val);
+    document.getElementById('kiVal').textContent = parseFloat(val).toFixed(3);
+}
+
+function updateKd(val) {
+    CONFIG.KD = parseFloat(val);
+    document.getElementById('kdVal').textContent = parseFloat(val).toFixed(3);
+}
+
+function updateBaseSpeed(val) {
+    robot.baseSpeed = parseInt(val);
+    robot.speedMaks = robot.baseSpeed;
+    document.getElementById('baseSpeedVal').textContent = val;
+    document.getElementById('speedVal').textContent = val;
+    document.getElementById('speedSlider').value = val;
+}
+
+function updateSliderDisplays() {
+    document.getElementById('kpVal').textContent = CONFIG.KP.toFixed(3);
+    document.getElementById('kiVal').textContent = CONFIG.KI.toFixed(3);
+    document.getElementById('kdVal').textContent = CONFIG.KD.toFixed(3);
+    document.getElementById('speedVal').textContent = robot.speedMaks;
+    document.getElementById('baseSpeedVal').textContent = robot.baseSpeed;
+}
+
+// ============================================================================
+// MODE & PROFILE MANAGEMENT
+// ============================================================================
+function setMode(mode) {
+    const modeMap = { 'normal': ModeOperasi.NORMAL, 'learning': ModeOperasi.LEARNING, 'racing': ModeOperasi.RACING, 'probe': ModeOperasi.PROBE };
+    robot.status.modeOperasi = modeMap[mode] || ModeOperasi.NORMAL;
+    
+    // Update buttons
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.mode === mode);
+    });
+    
+    if (mode === 'probe') {
+        robot.probeLapDone = false;
+        robot.trackClassifier.reset();
+        robot.speedMaks = CONFIG.PROBE_LAP_SPEED;
+        robot.speedMin = CONFIG.PROBE_LAP_SPEED;
+    } else if (mode === 'learning') {
+        robot.learningLapCount = 0;
+        robot.trackClassifier.reset();
+    } else if (mode === 'racing') {
+        // Use profile speeds
+    }
+    
+    updateModeDisplay();
+}
+
+function updateProfileList() {
+    const container = document.getElementById('profileList');
+    container.innerHTML = profiles.map((p, i) => `
+        <div class="profile-item ${i === selectedProfileIndex ? 'active' : ''}" onclick="selectProfile(${i})">
+            <div class="name">${p.name} ${i === profiles.activeIndex ? '★' : ''}</div>
+            <div class="meta">Sig: 0x${p.signature_hash.toString(16).toUpperCase().padStart(8,'0')} | Laps: ${p.lap_count} | Best: ${p.best_lap_ms > 0 ? (p.best_lap_ms/1000).toFixed(2)+'s' : 'N/A'}</div>
+        </div>
+    `).join('') || '<div style="color:#888;font-size:0.8rem;">No profiles saved</div>';
+}
+
+function selectProfile(index) {
+    selectedProfileIndex = index;
+    updateProfileList();
+}
+
+function saveCurrentProfile() {
+    if (!robot.trackClassifier) return;
+    const features = robot.trackClassifier.finalize();
+    const name = prompt('Profile name:', 'Track-' + Date.now().toString(36));
+    if (name) {
+        robot.profileManager.saveProfile(features, CONFIG.KP, CONFIG.KI, CONFIG.KD,
+            robot.speedMaks, robot.speedMin, robot.ambangKiri, robot.ambangKanan, name);
+        profiles = robot.profileManager.profiles;
+        updateProfileList();
+    }
+}
+
+function loadSelectedProfile() {
+    if (selectedProfileIndex < 0) return;
+    const profile = profiles[selectedProfileIndex];
+    applyProfile(profile);
+    robot.profileManager.activateProfile(selectedProfileIndex);
+    setMode('racing');
+    alert('Profile loaded: ' + profile.name);
+}
+
+function deleteSelectedProfile() {
+    if (selectedProfileIndex < 0) return;
+    if (confirm('Delete profile?')) {
+        profiles.splice(selectedProfileIndex, 1);
+        localStorage.setItem('ukit_profiles', JSON.stringify(profiles));
+        selectedProfileIndex = -1;
+        updateProfileList();
+    }
+}
+
+// ============================================================================
+// STARTUP
+// ============================================================================
+window.addEventListener('load', init);
+</script>
+</body>
+</html>

@@ -300,6 +300,25 @@ extern int AMBANG_KANAN;
 #define RC_SCALE_MAX 100              // throttle skala maksimum (%)
 #define RC_BUTTON_A_PIN 5             // opsi: pin channel tombol A (belum dipakai)
 #define RC_BUTTON_B_PIN 6             // opsi: pin channel tombol B (belum dipakai)
+
 #include "serial_silent.h"
+
+// --- UNIVERSAL MODE (Track Recognition + Multi-Profile) ---
+// Master switch: aktifkan track recognition, probe lap, learning, multi-profile
+#define ENABLE_UNIVERSAL_MODE false       // default OFF for safety, enable via serial
+
+// Probe Lap settings
+#define PROBE_LAP_SPEED 40                // fixed speed for signature extraction
+#define MIN_LEARNING_LAPS 2               // minimum laps to build profile
+#define MAX_LEARNING_LAPS 3               // maximum learning laps
+
+// Segment Detection Thresholds
+#define SEG_STRAIGHT_ERROR_THRESHOLD 2.0  // |error| < this = straight
+#define SEG_CURVE_ERROR_THRESHOLD 5.0     // |error| > this = curve
+#define SEG_MIN_LENGTH_MS 200             // minimum segment duration (ms)
+
+// Signature Matching
+#define SIGNATURE_MATCH_THRESHOLD 80      // percent similarity to match
+#define TRACK_PROFILE_VERSION 1           // profile format version
 
 #endif

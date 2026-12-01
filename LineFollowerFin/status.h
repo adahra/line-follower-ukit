@@ -14,7 +14,8 @@ enum ModeOperasi {
   MODE_NORMAL = 0,
   MODE_LEARNING,
   MODE_RACING,
-  MODE_RC
+  MODE_RC,
+  MODE_PROBE
 };
 
 struct Status {

@@ -28,7 +28,7 @@ RECOVERY_TIMEOUT_MS = 2000
 # --- config.cpp (default awal) ---
 KP_DEFAULT, KI_DEFAULT, KD_DEFAULT = 7.0, 0.05, 2.2
 SPEED_MAKS_DEFAULT, SPEED_MIN_DEFAULT = 85, 40
-AMBANG_DEFAULT = 6
+AMBANG_DEFAULT = 8  # Default threshold
 
 PID_MS = PID_INTERVAL_MS / 1000.0
 
@@ -45,6 +45,19 @@ class SensorGaris:
         self.filt_kanan = -1
         self.ambang_kiri = AMBANG_DEFAULT
         self.ambang_kanan = AMBANG_DEFAULT
+    
+    def kalibrasi(self, baca_kiri_list, baca_kanan_list):
+        """Kalibrasi ambang dari daftar bacaan (min/max)."""
+        if baca_kiri_list and baca_kanan_list:
+            min_kiri = min(baca_kiri_list)
+            max_kiri = max(baca_kiri_list)
+            min_kanan = min(baca_kanan_list)
+            max_kanan = max(baca_kanan_list)
+            # Ambang = min + 0.3 * (max - min), clamp 3-18
+            self.ambang_kiri = int(min_kiri + 0.3 * (max_kiri - min_kiri) + 0.5)
+            self.ambang_kanan = int(min_kanan + 0.3 * (max_kanan - min_kanan) + 0.5)
+            self.ambang_kiri = max(3, min(18, self.ambang_kiri))
+            self.ambang_kanan = max(3, min(18, self.ambang_kanan))
 
     def baca_halus(self, mentah, sisi_kiri):
         filt = self.filt_kiri if sisi_kiri else self.filt_kanan

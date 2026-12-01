@@ -16,6 +16,10 @@ extern RcCtrl rc;
 #include "path_planner.h"
 extern PathPlanner pathPlanner;
 #endif
+#if ENABLE_UNIVERSAL_MODE
+#include "profile_manager.h"
+extern ProfileManager profileManager;
+#endif
 
 
 Antarmuka::Antarmuka(Status &st, SensorGaris &sen, Penggerak &g, Pengaman &am, LapTimer &lt, Mapper &mp)
@@ -306,6 +310,8 @@ void Antarmuka::parseCommand(char *cmd) {
     parseMapClearCommand();
   } else if (strcmp(key, "path") == 0) {
     parsePathCommand(valStr);
+  } else if (strcmp(key, "profile") == 0) {
+    parseProfileCommand(valStr);
   } else if (strcmp(key, "start") == 0) {
     parseStartCommand();
   } else if (strcmp(key, "stop") == 0) {
@@ -705,6 +711,93 @@ void Antarmuka::parsePathCommand(const char *valStr) {
 #endif
 }
 
+void Antarmuka::parseProfileCommand(const char *valStr) {
+#if ENABLE_UNIVERSAL_MODE
+  // to lowercase
+  char cmd[32];
+  strncpy(cmd, valStr, 31);
+  cmd[31] = '\0';
+  for (char *p = cmd; *p; ++p) *p = tolower(*p);
+  
+  char *space = strchr(cmd, ' ');
+  char *key = cmd;
+  const char *arg = "";
+  if (space) {
+    *space = '\0';
+    arg = space + 1;
+    while (*arg == ' ') arg++;
+  }
+  
+  if (strcmp(key, "list") == 0) {
+    profileManager.listProfiles();
+  } else if (strcmp(key, "del") == 0 || strcmp(key, "delete") == 0) {
+    if (*arg == '\0') {
+      Serial.println(F("Usage: profile del <index>"));
+    } else {
+      int idx = atoi(arg);
+      if (profileManager.deleteProfile(idx)) {
+        Serial.print(F("Profile "));
+        Serial.print(idx);
+        Serial.println(F(" deleted."));
+      } else {
+        Serial.println(F("ERROR: Invalid profile index."));
+      }
+    }
+  } else if (strcmp(key, "name") == 0) {
+    char *space2 = strchr(arg, ' ');
+    if (!space2) {
+      Serial.println(F("Usage: profile name <index> <name>"));
+    } else {
+      *space2 = '\0';
+      int idx = atoi(arg);
+      const char* name = space2 + 1;
+      while (*name == ' ') name++;
+      if (profileManager.renameProfile(idx, name)) {
+        Serial.print(F("Profile "));
+        Serial.print(idx);
+        Serial.print(F(" renamed to "));
+        Serial.println(name);
+      } else {
+        Serial.println(F("ERROR: Invalid profile index."));
+      }
+    }
+  } else if (strcmp(key, "active") == 0) {
+    if (*arg == '\0') {
+      Serial.println(F("Usage: profile active <index>"));
+    } else {
+      int idx = atoi(arg);
+      if (profileManager.activateProfile(idx)) {
+        Serial.print(F("Profile "));
+        Serial.print(idx);
+        Serial.println(F(" activated."));
+      } else {
+        Serial.println(F("ERROR: Invalid profile index."));
+      }
+    }
+  } else if (strcmp(key, "save") == 0) {
+    // Manual save current params as new profile
+    // This would need TrackFeatures - simplified for now
+    Serial.println(F("Manual profile save not yet implemented. Use learning mode."));
+  } else if (strcmp(key, "show") == 0) {
+    if (*arg == '\0') {
+      Serial.println(F("Usage: profile show <index>"));
+    } else {
+      int idx = atoi(arg);
+      profileManager.printProfile(idx);
+    }
+  } else {
+    Serial.println(F("Profile commands:"));
+    Serial.println(F("  profile list       : list all profiles"));
+    Serial.println(F("  profile show <idx> : show profile details"));
+    Serial.println(F("  profile del <idx>  : delete profile"));
+    Serial.println(F("  profile name <idx> <name> : rename profile"));
+    Serial.println(F("  profile active <idx>: set active profile"));
+  }
+#else
+  Serial.println(F("Universal Mode tidak aktif (ENABLE_UNIVERSAL_MODE=false)."));
+#endif
+}
+
 void Antarmuka::parseStartCommand() {
   if (!status.jalan) {
     mulai("Serial");
@@ -752,6 +845,13 @@ void Antarmuka::parseHelpCommand() {
   Serial.println(F("path obstacle <x> <y> : tambah obstacle"));
   Serial.println(F("path reset      : reset path planner"));
 #endif
+#if ENABLE_UNIVERSAL_MODE
+  Serial.println(F("profile list       : list all track profiles"));
+  Serial.println(F("profile show <idx> : show profile details"));
+  Serial.println(F("profile del <idx>  : delete profile"));
+  Serial.println(F("profile name <idx> <name> : rename profile"));
+  Serial.println(F("profile active <idx>: set active profile"));
+#endif
   Serial.println(F("save            : simpan ke EEPROM (termasuk waypoint learning)"));
   Serial.println(F("load            : muat dari EEPROM & cetak waypoint"));
   Serial.println(F("start           : mulai jalan"));
@@ -778,6 +878,7 @@ void Antarmuka::tampilkanStatusJalannya() {
     case 1: Serial.println(F("LEARNING")); break;
     case 2: Serial.println(F("RACING")); break;
     case 3: Serial.println(F("RC")); break;
+    case 4: Serial.println(F("PROBE")); break;
   }
   Serial.print(F("modeSetelKd: ")); Serial.println(status.modeSetelKd ? F("YA") : F("TIDAK"));
   Serial.print(F("recoveryMulai: ")); Serial.print(status.recoveryMulai); Serial.println(F(" ms"));

@@ -41,6 +41,7 @@ private:
   void parseAdaptiveCommand(const char *valStr);
   void parseMapClearCommand();
   void parsePathCommand(const char *valStr);
+  void parseProfileCommand(const char *valStr);
   void parseStartCommand();
   void parseStopCommand();
   void parseStatusCommand();

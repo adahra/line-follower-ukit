@@ -66,8 +66,20 @@ namespace EEPROM_ADDR {
   constexpr int EE_ADDR_ADAPT_ENABLED = 301;        // bool (1 byte)
   constexpr int EE_ADDR_ADAPT_END = 301;
 
-  // Future expansion (302-4095)
-  constexpr int EE_ADDR_NEXT_FREE = 302;
+  // Track Profiles (302-813) - 2 profiles × 256 bytes = 512 bytes
+  // Profile header: magic(4) + count(2) + active(2) = 8 bytes at 302-309
+  // Profile 0: 310-565 (256 bytes)
+  // Profile 1: 566-821 (256 bytes)
+  constexpr int EE_ADDR_PROFILE_MAGIC = 302;      // uint32 (4 bytes)
+  constexpr int EE_ADDR_PROFILE_COUNT = 306;      // uint16 (2 bytes)
+  constexpr int EE_ADDR_PROFILE_ACTIVE = 308;     // uint16 (2 bytes)
+  constexpr int EE_ADDR_PROFILE_0 = 310;          // 256 bytes
+  constexpr int EE_ADDR_PROFILE_1 = 566;          // 256 bytes
+  constexpr int EE_ADDR_PROFILE_SIZE = 256;
+  constexpr int EE_ADDR_PROFILE_END = 821;
+  
+  // Future expansion (822-4095)
+  constexpr int EE_ADDR_NEXT_FREE = 822;
 }
 
 // Struct matching EEPROM layout exactly
@@ -134,8 +146,12 @@ static_assert(EEPROM_ADDR::EE_ADDR_MAP_START + EEPROM_ADDR::EE_ADDR_MAP_MAX_SIZE
   "MAP overlaps HEADING");
 static_assert(EEPROM_ADDR::EE_ADDR_HEADING_START + 16 <= EEPROM_ADDR::EE_ADDR_ADAPT_START,
   "HEADING overlaps ADAPT");
-static_assert(EEPROM_ADDR::EE_ADDR_ADAPT_START + 6 <= EEPROM_ADDR::EE_ADDR_NEXT_FREE,
-  "ADAPT exceeds NEXT_FREE");
+static_assert(EEPROM_ADDR::EE_ADDR_ADAPT_START + 6 <= EEPROM_ADDR::EE_ADDR_PROFILE_MAGIC,
+  "ADAPT overlaps PROFILE_MAGIC");
+static_assert(EEPROM_ADDR::EE_ADDR_PROFILE_0 + EEPROM_ADDR::EE_ADDR_PROFILE_SIZE <= EEPROM_ADDR::EE_ADDR_PROFILE_1,
+  "PROFILE_0 overlaps PROFILE_1");
+static_assert(EEPROM_ADDR::EE_ADDR_PROFILE_1 + EEPROM_ADDR::EE_ADDR_PROFILE_SIZE <= EEPROM_ADDR::EE_ADDR_NEXT_FREE,
+  "PROFILE_1 exceeds NEXT_FREE");
 static_assert(EEPROM_ADDR::EE_ADDR_NEXT_FREE <= EEPROM_TOTAL_SIZE,
   "EEPROM layout exceeds 4KB");
 

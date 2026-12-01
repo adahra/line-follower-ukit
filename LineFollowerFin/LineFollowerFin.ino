@@ -10,6 +10,8 @@
 #include "antarmuka.h"
 #include "mapping.h"
 #include "lap_timer.h"
+#include "track_classifier.h"
+#include "profile_manager.h"
 #if ENABLE_BLUETOOTH
 #include "bluetooth_ctrl.h"
 #endif
@@ -28,6 +30,8 @@ Penggerak gerak;
 Pengaman aman(status, gerak, sensor);
 Mapper mapper;
 LapTimer lapTimer;
+TrackClassifier trackClassifier;
+ProfileManager profileManager;
 #if ENABLE_PATH_PLANNER
 PathPlanner pathPlanner;  // Optional: uncomment + include path_planner.h when needed
 #endif
@@ -108,6 +112,21 @@ void setup() {
   #if ENABLE_RC
     rc.begin(RC_BAUD, RC_PIN, RC_PWM, RC_STEER_PIN);
     Serial.println(F("RC: Ready"));
+  #endif
+
+  // Inisialisasi Universal Mode (Track Recognition + Multi-Profile)
+  #if ENABLE_UNIVERSAL_MODE
+    profileManager.begin();
+    if (profileManager.getActiveProfile()) {
+      Serial.print(F("Universal Mode: Active profile "));
+      Serial.println(profileManager.getActiveProfile()->name);
+      status.modeOperasi = MODE_PROBE;
+      status.jalan = true;
+    } else {
+      Serial.println(F("Universal Mode: No profiles, starting LEARNING"));
+      status.modeOperasi = MODE_LEARNING;
+      status.jalan = true;
+    }
   #endif
 }
 
@@ -251,8 +270,11 @@ void handleIntersectionCreep(int bacaKiri, int bacaKanan,
 #if ENABLE_HEADING_CORRECTION
       gerak.resetHeading();
 #endif
-      if (status.modeOperasi == MODE_LEARNING) {
+      if (status.modeOperasi == MODE_LEARNING || status.modeOperasi == MODE_PROBE) {
         mapper.recordEvent(EVENT_INTERSECTION, act);
+        #if ENABLE_UNIVERSAL_MODE
+        trackClassifier.onIntersection(act);
+        #endif
       }
     } else if (act == ACT_LEFT) {
       status.subState = SUBSTATE_TURNING;
@@ -294,8 +316,11 @@ void handleTurning() {
 #if ENABLE_HEADING_CORRECTION
     gerak.resetHeading();
 #endif
-    if (status.modeOperasi == MODE_LEARNING) {
+    if (status.modeOperasi == MODE_LEARNING || status.modeOperasi == MODE_PROBE) {
       mapper.recordEvent(EVENT_INTERSECTION, status.subStateAksi);
+#if ENABLE_UNIVERSAL_MODE
+      trackClassifier.onIntersection(status.subStateAksi);
+#endif
 #if ENABLE_SERIAL_OUTPUT
       Serial.print(F("Event tercatat: "));
       Serial.println(status.subStateAksi);
@@ -403,6 +428,8 @@ void handleStoppedState() {
     setRgbledColor(255, 255, 0);  // Kuning = learning
   } else if (status.modeOperasi == MODE_RACING) {
     setRgbledColor(0, 255, 0);    // Hijau = racing
+  } else if (status.modeOperasi == MODE_PROBE) {
+    setRgbledColor(255, 165, 0);  // Oranye = probe
   } else if (status.modeOperasi == MODE_RC) {
     setRgbledColor(0, 255, 255);  // Cyan = RC
   } else {
@@ -420,6 +447,13 @@ void loop() {
   static ActionType aksiPrediksi = ACT_NONE;
   static unsigned long prediksiMulai = 0;
   bool prediksiValid = false;
+
+  // Universal Mode state tracking
+  #if ENABLE_UNIVERSAL_MODE
+  static uint8_t lastLapCount = 0;
+  static uint8_t learningLapCount = 0;
+  static bool probeLapDone = false;
+  #endif
 
   protocol();
   if (!status.jalan || status.modeOperasi != MODE_RACING) {
@@ -456,6 +490,127 @@ void loop() {
       handleRacingPrediction(bacaKiri, bacaKanan,
                              ambangKiriEfektif, ambangKananEfektif,
                              aksiPrediksi, prediksiMulai, prediksiValid);
+
+      // UNIVERSAL MODE: Track classifier update & mode handling
+      #if ENABLE_UNIVERSAL_MODE
+      if (status.modeOperasi == MODE_PROBE || status.modeOperasi == MODE_LEARNING) {
+        // Run at probe speed during probe/learning
+        if (status.modeOperasi == MODE_PROBE && !probeLapDone) {
+          gerak.getSpeedProfile().setMaxSpeed(PROBE_LAP_SPEED);
+          gerak.getSpeedProfile().setMinSpeed(PROBE_LAP_SPEED);
+        }
+        
+        // Update track classifier with current sensor/error data
+        trackClassifier.update(bacaKiri, bacaKanan,
+                               gerak.getPIDController().getError(),
+                               gerak.getPIDController().getPIDValue(),
+                               gerak.getMotorDriver().getLastSpeedKiri(),
+                               gerak.getMotorDriver().getLastSpeedKanan(),
+                               0.0f,  // IMU lateral accel - not available without heading correction
+                               millis());
+      }
+
+      // Check for lap completion (via lap timer)
+      if (ENABLE_LAP_TIMER) {
+        uint8_t currentLapCount = lapTimer.getLapCount();
+        if (currentLapCount > lastLapCount) {
+          lastLapCount = currentLapCount;
+          uint32_t lapTimeMs = lapTimer.getLastLapTime();
+          
+          if (status.modeOperasi == MODE_PROBE) {
+            // Probe lap complete - extract features and try match
+            TrackFeatures features = trackClassifier.finalize();
+            probeLapDone = true;
+            
+            Serial.print(F("Probe lap done: "));
+            Serial.print(features.segment_count);
+            Serial.print(F(" segments, straight_ratio="));
+            Serial.print(features.straight_ratio, 2);
+            Serial.print(F(", curve_radius="));
+            Serial.print(features.avg_curve_radius_m, 2);
+            Serial.print(F("m, intersections="));
+            Serial.println(features.intersection_count);
+            Serial.print(F("Signature: 0x"));
+            Serial.print(features.segment_hash, HEX);
+            Serial.print(F(", Class: "));
+            Serial.println(features.track_class);
+            
+            int matchIdx = profileManager.findMatchingProfile(features.segment_hash);
+            if (matchIdx >= 0) {
+              // Match found - activate profile and race
+              const TrackProfile* profile = profileManager.getProfile(matchIdx);
+              profileManager.activateProfile(matchIdx);
+              
+              // Apply profile parameters
+              Kp = profile->Kp;
+              Ki = profile->Ki;
+              Kd = profile->Kd;
+              kecepatanDasarMaks = profile->speed_max;
+              kecepatanDasarMin = profile->speed_min;
+              AMBANG_KIRI = profile->ambang_kiri;
+              AMBANG_KANAN = profile->ambang_kanan;
+              gerak.getPIDController().setGains(Kp, Ki, Kd);
+              gerak.getSpeedProfile().setMaxSpeed(kecepatanDasarMaks);
+              gerak.getSpeedProfile().setMinSpeed(kecepatanDasarMin);
+              
+              status.modeOperasi = MODE_RACING;
+              Serial.print(F("TRACK MATCHED: "));
+              Serial.print(profile->name);
+              Serial.print(F(" (similarity > "));
+              Serial.print(SIGNATURE_MATCH_THRESHOLD);
+              Serial.println(F("%)"));
+              Serial.println(F("MODE: RACING"));
+            } else {
+              // No match - start learning
+              status.modeOperasi = MODE_LEARNING;
+              learningLapCount = 0;
+              Serial.println(F("TRACK UNKNOWN: Starting learning mode..."));
+              Serial.println(F("MODE: LEARNING"));
+            }
+            trackClassifier.reset();
+          }
+          else if (status.modeOperasi == MODE_LEARNING) {
+            learningLapCount++;
+            TrackFeatures features = trackClassifier.finalize();
+            Serial.print(F("Learning lap "));
+            Serial.print(learningLapCount);
+            Serial.print(F(": "));
+            Serial.print(lapTimeMs / 1000.0f, 2);
+            Serial.println(F("s"));
+            
+            if (learningLapCount >= MIN_LEARNING_LAPS) {
+              // Save profile with current parameters
+              int slot = profileManager.saveProfile(features,
+                  Kp, Ki, Kd,
+                  kecepatanDasarMaks, kecepatanDasarMin,
+                  AMBANG_KIRI, AMBANG_KANAN,
+                  "AutoTrack");
+              if (slot >= 0) {
+                profileManager.activateProfile(slot);
+                status.modeOperasi = MODE_RACING;
+                Serial.print(F("PROFILE SAVED to slot "));
+                Serial.print(slot);
+                Serial.println(F("MODE: RACING"));
+              }
+            }
+            trackClassifier.reset();
+          }
+          else if (status.modeOperasi == MODE_RACING) {
+            // Update performance stats
+            const TrackProfile* profile = profileManager.getActiveProfile();
+            if (profile) {
+              // Profile stats updated in ProfileManager::saveProfile
+              profileManager.save();
+              Serial.print(F("Racing lap "));
+              Serial.print(profile->lap_count + 1);
+              Serial.print(F(": "));
+              Serial.print(lapTimeMs / 1000.0f, 2);
+              Serial.println(F("s"));
+            }
+          }
+        }
+      }
+      #endif
 
       // MODE RC: Remote Control menggantikan semua logika tracer
       if (handleRCMode()) {
